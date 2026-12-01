@@ -1,27 +1,4 @@
-# Internal functions for the screening app: comparing with the AI and exporting
-
-# One row per record with every decision
-.screening_results <- function(project) {
-  records <- .screening_records(project$refs)
-
-  reason <- rep("", nrow(records))
-  if ("detailed_description" %in% names(project$ai)) {
-    reason[project$ai$studyid] <- as.character(project$ai$detailed_description)
-    reason[is.na(reason)] <- ""
-  }
-
-  data.frame(
-    studyid = records$studyid,
-    title = records$title,
-    human1 = .screening_decisions(project, "human1"),
-    human1_note = .screening_notes(project, "human1"),
-    human2 = .screening_decisions(project, "human2"),
-    human2_note = .screening_notes(project, "human2"),
-    ai = .ai_decisions(project),
-    ai_reason = reason,
-    final = .final_decisions(project)
-  )
-}
+# Internal functions for the screening app: comparing prompts, results and export
 
 .decision_label <- function(x, missing = "No answer") {
   out <- ifelse(x == 1, "Include", "Exclude")
@@ -29,58 +6,168 @@
   out
 }
 
-# AI against the final human decision. NULL until there is something to compare.
-.ai_performance <- function(project) {
-  final <- .final_decisions(project)
-  if (anyNA(final) || is.null(project$ai)) return(NULL)
+# The screened records of a stage with the AI decision. With more than one
+# repetition, a record is included if any of them includes it.
+.stage_results <- function(project, stage, run_id) {
+  answers <- .stage_answers(project, stage, run_id)
+  ids <- intersect(.stage_ids(project, stage), answers$studyid)
 
-  answers <- project$ai
-  answers$human_code <- final[answers$studyid]
-  screen_analyzer(answers)
+  res <- project$records[ids, ]
+  res$ai <- as.integer(ids %in% answers$studyid[answers$decision_binary %in% 1])
+  res
 }
 
-.ai_disagreements <- function(project) {
-  res <- .screening_results(project)
-  res[which(res$ai != res$final), ]
+# screen_analyzer() on the records with a human decision. NULL if there are none.
+.screening_performance <- function(project, stage, run_id) {
+  res <- .stage_results(project, stage, run_id)
+  res <- res[!is.na(res$human), ]
+  if (nrow(res) == 0) return(NULL)
+  run <- .get_run(project, run_id)
+
+  # The same form as the answer data of tabscreen_gpt()
+  data <- tibble::new_tibble(
+    tibble::tibble(
+      studyid = res$studyid, promptid = run$run_id, model = run$model, iterations = run$reps,
+      decision_binary = res$ai, human_code = res$human
+    ),
+    class = "gpt_tbl"
+  )
+  screen_analyzer(data, key_result = FALSE)
 }
 
 #.........................................
-# Disagreement report with report() ----
+# solve_or_guess() ----
 #.........................................
 
-# NULL until both reviewers have finished, all disagreements are settled and the
-# AI has answered. The report shows AI answers, so it must not open earlier.
-.report_info <- function(project) {
-  if (!.screening_locked(project) || is.null(project$ai) || anyNA(.final_decisions(project))) {
+# The decisions of both reviewers and the AI. NULL if no record has all three.
+.analysis_data <- function(project, stage, run_id) {
+  res <- .stage_results(project, stage, run_id)
+  res <- res[.has_both_reviewers(res), ]
+  if (nrow(res) == 0) return(NULL)
+  data <- res[, c("studyid", "human1", "human2", "ai")]
+  rownames(data) <- NULL
+  data
+}
+
+.analysis_key <- function(stage, run_id) paste(stage, run_id)
+
+# The saved result, or NULL if there is none or the decisions have changed since
+.analysis_result <- function(project, stage, run_id) {
+  saved <- project$analysis[[.analysis_key(stage, run_id)]]
+  if (is.null(saved) || !identical(saved$data, .analysis_data(project, stage, run_id))) {
     return(NULL)
   }
-  list(
-    disagreements = nrow(.ai_disagreements(project)),
-    without_ai = length(.ai_missing(project))
+  saved$summary
+}
+
+# solve_or_guess() is slow, so it runs in the background. `data` is a named list
+# with one table of decisions per analysis. A failed analysis gives its message.
+.start_analysis <- function(data, B) {
+  future::future(
+    lapply(data, function(decisions) {
+      tryCatch(
+        AIscreenR::solve_or_guess(
+          decisions, system_rater_id = "ai", reference_raters = c("human1", "human2"),
+          item_id = "studyid", B = B, progress = FALSE
+        )[c("solving_probabilities", "kappa_ratios", "pairwise_kappa", "B")],
+        error = function(e) conditionMessage(e)
+      )
+    }),
+    globals = list(data = data, B = B),
+    packages = "AIscreenR",
+    seed = TRUE
   )
 }
 
-# The records where the AI differs from the final decision, in the form report() uses
-.report_data <- function(project) {
-  rows <- .ai_disagreements(project)
+.format_interval <- function(estimate, lower, upper) {
+  sprintf("%.2f (%.2f to %.2f)", estimate, lower, upper)
+}
+
+# The AI's solving probability and its ratio to each reviewer, as text
+.analysis_columns <- function(summary) {
+  out <- c(ai_solving = "", vs_human1 = "", vs_human2 = "")
+  if (!is.list(summary)) return(out)
+
+  p <- summary$solving_probabilities
+  p <- p[p$rater_id == "ai", ]
+  out[["ai_solving"]] <- .format_interval(p$p_hat, p$ci_lower, p$ci_upper)
+  ratios <- summary$kappa_ratios
+  for (rater in .screening_raters) {
+    row <- ratios[ratios$comparison == paste("ai /", rater), ]
+    out[[paste0("vs_", rater)]] <- .format_interval(row$ratio_hat, row$ci_lower, row$ci_upper)
+  }
+  out
+}
+
+# One row per prompt with answers, for comparing prompts
+.comparison_table <- function(project, stage, run_ids = project$runs$run_id) {
+  rows <- lapply(run_ids, function(run_id) {
+    performance <- .screening_performance(project, stage, run_id)
+    if (is.null(performance)) return(NULL)
+    run <- .get_run(project, run_id)
+    answered <- nrow(.stage_results(project, stage, run_id))
+
+    data.frame(
+      prompt = paste("Prompt", run_id),
+      model = run$model,
+      reps = run$reps,
+      answered = paste(answered, "of", length(.stage_ids(project, stage))),
+      recall = performance$recall,
+      specificity = performance$specificity,
+      agreement = performance$p_agreement,
+      missed = as.integer(performance$human_in_gpt_ex),
+      extra = as.integer(performance$human_ex_gpt_in),
+      as.list(.analysis_columns(.analysis_result(project, stage, run_id)))
+    )
+  })
+  do.call(rbind, rows)
+}
+
+#.........................................
+# Disagreements and report() ----
+#.........................................
+
+# Records where the AI differs from the final human decision
+.disagreements <- function(project, stage, run_id) {
+  res <- .stage_results(project, stage, run_id)
+  res <- res[which(res$human != res$ai), ]
+
+  reasons <- project$reasons[project$reasons$stage == stage & project$reasons$run_id == run_id, ]
+  res$reason <- reasons$reason[match(res$studyid, reasons$studyid)]
+  res$reason[is.na(res$reason)] <- ""
+  res
+}
+
+# One column of the original references for the records `ids`
+.refs_column <- function(project, ids, column) {
+  vapply(ids, function(i) {
+    r <- project$records[i, ]
+    value <- project$refs[[r$source]][[column]]
+    if (is.null(value)) NA_character_ else as.character(value[r$row])
+  }, character(1))
+}
+
+# The disagreements in the form report() uses
+.report_data <- function(project, stage, run_id) {
+  rows <- .disagreements(project, stage, run_id)
   data <- data.frame(
     studyid = rows$studyid,
     title = rows$title,
-    abstract = .screening_records(project$refs)$abstract[rows$studyid],
-    human_code = rows$final,
+    abstract = rows$abstract,
+    human_code = rows$human,
     final_decision_gpt_num = rows$ai,
     # The AI's reason if it was asked for, otherwise its decision in words
-    decision_gpt = ifelse(nzchar(rows$ai_reason), rows$ai_reason, .decision_label(rows$ai))
+    decision_gpt = ifelse(nzchar(rows$reason), rows$reason, .decision_label(rows$ai))
   )
 
   # Extra information that report() shows when it is there
-  for (column in intersect(c("author", "year", "journal"), names(project$refs))) {
-    data[[column]] <- project$refs[[column]][rows$studyid]
+  for (column in c("author", "year", "journal")) {
+    value <- .refs_column(project, rows$studyid, column)
+    if (!all(is.na(value))) data[[column]] <- value
   }
-  answers <- project$ai[match(rows$studyid, project$ai$studyid), ]
-  for (column in intersect(c("model", "submodel", "run_date"), names(answers))) {
-    data[[column]] <- answers[[column]]
-  }
+  answers <- .stage_answers(project, stage, run_id)
+  answers <- answers[match(rows$studyid, answers$studyid), ]
+  for (column in c("model", "submodel", "run_date")) data[[column]] <- answers[[column]]
   data
 }
 
@@ -89,13 +176,13 @@
 }
 
 # Write the report as one file, "html" or "docx"
-.write_screening_report <- function(project, file, format) {
+.write_screening_report <- function(data, file, format) {
   folder <- tempfile("screening_report")
   dir.create(folder)
   on.exit(unlink(folder, recursive = TRUE), add = TRUE)
 
   out <- suppressMessages(report(
-    data = .report_data(project),
+    data = data,
     studyid = studyid,
     title = title,
     abstract = abstract,
@@ -121,27 +208,15 @@
   if (!file.copy(out, file, overwrite = TRUE)) stop("Could not create the report.", call. = FALSE)
 }
 
-# The original answers of all three screeners, before disagreements were settled
-.analysis_data <- function(project) {
-  .screening_results(project)[, c("studyid", "human1", "human2", "ai")]
-}
+#.........................................
+# Export ----
+#.........................................
 
-# solve_or_guess() is slow, so it runs in the background
-.start_analysis <- function(data, B) {
-  future::future(
-    AIscreenR::solve_or_guess(
-      data, system_rater_id = "ai", reference_raters = c("human1", "human2"),
-      item_id = "studyid", B = B, progress = FALSE
-    ),
-    globals = list(data = data, B = B),
-    packages = "AIscreenR",
-    seed = TRUE
-  )
-}
-
-# The parts of the result that the app shows and saves
-.analysis_summary <- function(fit) {
-  fit[c("solving_probabilities", "kappa_ratios", "pairwise_kappa", "B")]
+# Study IDs that the AI includes in the full screening
+.relevant_ids <- function(project) {
+  if (is.null(project$chosen)) return(integer(0))
+  res <- .stage_results(project, "full", project$chosen$run_id)
+  res$studyid[res$ai == 1]
 }
 
 # Excel cannot hold more than 32,767 characters in a cell
@@ -153,40 +228,71 @@
 }
 
 # Excel file with the sheets
-#   answer_data: the AI answers as returned by tabscreen_gpt() (if the AI has run)
-#   decisions:   one row per record with the human, AI and final decisions
+#   records:      every record with the human decisions and the full screening
+#   prompts:      the prompts tried, and which one was chosen
+#   full_answers: every request of the full screening
+#   test_answers: every request of the test set and the fresh sample
 .write_screening_xlsx <- function(project, file) {
-  sheets <- list(decisions = .fit_excel_cells(.screening_results(project)))
-  if (!is.null(project$ai)) {
-    answers <- project$ai[order(project$ai$studyid), ]
-    sheets <- c(list(answer_data = .fit_excel_cells(answers)), sheets)
+  records <- project$records[, c("studyid", "source", "id", "title", "abstract", "human", "human1", "human2")]
+  records$ai <- NA_real_
+  chosen <- project$chosen
+  if (!is.null(chosen)) {
+    res <- .stage_results(project, "full", chosen$run_id)
+    records$ai[res$studyid] <- res$ai
   }
-  writexl::write_xlsx(sheets, file)
+
+  prompts <- project$runs
+  prompts$chosen <- prompts$run_id %in% chosen$run_id
+
+  answers <- project$answers[order(project$answers$stage, project$answers$run_id, project$answers$studyid), ]
+  writexl::write_xlsx(
+    lapply(
+      list(
+        records = records,
+        prompts = prompts,
+        full_answers = answers[answers$stage == "full", ],
+        test_answers = answers[answers$stage != "full", ]
+      ),
+      .fit_excel_cells
+    ),
+    file
+  )
 }
 
-# The original RIS records with one note line (N1) about the screening added to
-# each. save_dataframe_to_ris() leaves out new columns, so the lines are added here.
-.write_screening_ris <- function(project, file) {
-  res <- .screening_results(project)
+# Data from an .rds file can have columns that are not RIS fields, such as
+# human_code. They are left out, and a reference type is added if there is none.
+.ris_fields <- function(data) {
+  fields <- names(.get_reverse_ris_tag_map())
+  keep <- names(data) %in% fields | sub("[0-9]+$", "", names(data)) %in% fields
+  data <- data[, keep, drop = FALSE]
+  if (!"source_type" %in% names(data)) data <- cbind(source_type = rep("GEN", nrow(data)), data)
+  data
+}
 
-  notes <- paste0(
-    "N1  - AIscreenR screening: human1=", .decision_label(res$human1),
-    "; human2=", .decision_label(res$human2),
-    "; ai=", .decision_label(res$ai),
-    "; final=", .decision_label(res$final, missing = "Not settled")
-  )
-  for (reviewer in .screening_reviewers) {
-    text <- .norm_space(res[[paste0(reviewer, "_note")]]) # A note must stay on one line
-    has_text <- nzchar(text)
-    notes[has_text] <- paste0(notes[has_text], "; ", reviewer, " note: ", text[has_text])
-  }
+# A RIS file with the original fields of the records `ids`
+.write_screening_ris <- function(project, file, ids) {
+  records <- project$records[project$records$studyid %in% ids, ]
 
-  utils::capture.output(save_dataframe_to_ris(project$refs, file))
-  lines <- readLines(file, encoding = "UTF-8")
-  ends <- which(lines == "ER  - ")
-  if (length(ends) != nrow(res)) stop("Could not add the decisions to the RIS file.", call. = FALSE)
+  # Write each source file in full, and pick the wanted records from it
+  lines <- lapply(unique(records$source), function(source) {
+    tmp <- tempfile(fileext = ".ris")
+    on.exit(unlink(tmp), add = TRUE)
+    refs <- project$refs[[source]]
+    # References read from a RIS file remember their original tags
+    if (is.null(attr(refs, "ris_tag_used"))) refs <- .ris_fields(refs)
+    utils::capture.output(save_dataframe_to_ris(refs, tmp))
+    all_lines <- readLines(tmp, encoding = "UTF-8")
 
-  with_notes <- as.list(lines)
-  with_notes[ends] <- Map(c, notes, lines[ends])
-  writeLines(enc2utf8(unlist(with_notes, use.names = FALSE)), file, useBytes = TRUE)
+    ends <- which(all_lines == "ER  - ")
+    if (length(ends) != nrow(project$refs[[source]])) {
+      stop("Could not create the RIS file.", call. = FALSE)
+    }
+    starts <- c(1L, utils::head(ends, -1) + 1L)
+    unlist(lapply(records$row[records$source == source], function(i) {
+      block <- all_lines[starts[i]:ends[i]]
+      c(block[nzchar(block)], "")
+    }))
+  })
+
+  writeLines(enc2utf8(as.character(unlist(lines))), file, useBytes = TRUE)
 }

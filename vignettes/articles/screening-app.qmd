@@ -1,79 +1,126 @@
 ---
-title: "Double Screening in a Shiny App"
+title: "Screening with a GPT Model in a Shiny App"
 format:
   html:
     toc: true
 vignette: |
-  %\VignetteIndexEntry{Double Screening in a Shiny App}
+  %\VignetteIndexEntry{Screening with a GPT Model in a Shiny App}
   %\VignetteEngine{quarto::html}
   %\VignetteEncoding{UTF-8}
 execute:
   eval: false
 ---
 
-`run_screening_app()` opens a local app in which two human reviewers and an OpenAI
-GPT model screen the titles and abstracts of a RIS file.
+`run_screening_app()` opens a local app that follows the steps of the vignette
+[Using GPT API Models For Screening](../Using-GPT-API-Models-For-Screening.html):
+test a GPT model as second screener against your own decisions, and then screen
+all records. You screen titles and abstracts **before** using the app, so you are
+not affected by the model's decisions.
 
 ## Start
 
-The app needs the packages `shiny`, `DT`, `future` and `writexl`.
+The app needs the packages `shiny`, `DT`, `future` and `writexl`. Excel files
+need `readxl`, and loading a prompt from Word needs `readtext`.
 
 ```r
-install.packages(c("shiny", "DT", "future", "writexl"))
+install.packages(c("shiny", "DT", "future", "writexl", "readxl", "readtext"))
 
 library(AIscreenR)
-run_screening_app("my_review.rds")
+run_screening_app()
 ```
 
-`my_review.rds` is the project file. All work is saved in it after every click.
-Run the same command again to continue. Use one file per review.
+In the first step, you choose a **folder** and a **project name**. All work is
+saved in the project file, such as `my_review.rds`. To continue later, pick it
+among the saved projects in the folder and click *Open project*. Use one project
+per review. You can also open a project directly with
+`run_screening_app("my_review.rds")`.
+
+## What you need
+
+Your records with the final human decisions, in one of two ways:
+
+- **RIS files:** one with the records you **excluded** and one with the records
+  you **included**, and optionally one with records no human has screened.
+- **One data file:** an `.rds` file with a data frame with the columns `title`,
+  `abstract` and `human_code`. `human_code` is 1 (included), 0 (excluded) or
+  missing (not screened by humans). For example:
+
+```r
+saveRDS(my_data, "my_data.rds")
+```
+
+You can also add:
+
+- Optional, but needed for `solve_or_guess()`: a CSV or Excel file with the
+  decision of each of the two reviewers, made before disagreements were settled.
+  The records are matched on the ID in the RIS files. 1 is include, 0 is exclude.
+
+| eppi_id | human1 | human2 |
+|---------|--------|--------|
+| 9434957 | 0      | 0      |
+| 9433838 | 1      | 0      |
 
 ## The steps
 
-When a step is done, a *Next* button takes you to the following tab.
+The bar at the top shows the six steps and which are done. *Continue* at the
+bottom takes you to the next one, and you can always go back.
 
-1. **Upload** a RIS file (up to 50 MB), check the preview and click *Create project*.
-2. **Setup**: write the screening question, choose the model and save. Tick
-   *Ask the AI for a reason* if you want one for each answer. This costs more.
-3. **Screen**: choose *human1* or *human2*. Answer with the buttons or the keys
-   `I` (include) and `E` (exclude), and add a note if you wish. Click *Hand over*
-   before the other reviewer takes over. After the last record, click
-   *I am finished*. When both have finished, all answers are locked.
-4. **AI**: give an API key (or set it first with `set_api_key()`), check the
-   approximate cost and start. The screening runs in the background, so the
-   reviewers can screen meanwhile. Keep the app open. *Stop* finishes the current
-   chunk of 25 records, and *Continue/Retry* screens the records without an answer.
-   The total price is shown on the tab and printed in the R console. It is
-   calculated from the tokens used, so check your OpenAI account for the bill.
-5. **Reconcile**: the two reviewers settle the records on which they disagree.
-6. **Compare**: the AI against the final human decision, a list of the records
-   where they differ, and the analysis from `solve_or_guess()`. The analysis can
-   take several minutes (about 9 minutes for 1,000 records).
-7. **Export** an Excel file, or the RIS file with one `N1` note line per record.
-   The Excel file has the sheet `answer_data` (the AI answers as returned by
-   `tabscreen_gpt()`) and the sheet `decisions` (human, AI and final decisions,
-   1 = include, 0 = exclude).
+1. **Data**: open a saved project, or write a new project name, upload the RIS
+   files or the data file and click *Create project*. Then add the reviewer file,
+   if you have one.
+2. **Test set**: draw a random sample of 100 or 200 records and choose how many
+   of them were included by you. Include at least 10, preferably more.
+3. **Test prompts**: write a prompt, choose the model and click *Test this
+   prompt*. The approximate cost is shown first. Improve the prompt and test it
+   again as often as you like.
+4. **Choose prompt**:
+   - See how many of your included studies each prompt found. *Recall* and
+     *specificity* come from `screen_analyzer()`.
+     *Add solve_or_guess() results* adds the AI's solving probability and its
+     ratio to each reviewer.
+   - Open the sections below to see the disagreements (with a `report()` and the
+     model's reasons) and the prompt text.
+   - Click *Use Prompt ... for all records*.
+   - Optional: screen a fresh sample to check the chosen prompt.
+5. **Screen all**: screen **all** records with an abstract with the chosen prompt,
+   including the records in the test set.
+6. **Results**: the same measures for all records, the disagreements, and the
+   downloads: an Excel file with everything, a RIS file with the records the model
+   includes, and a RIS file with the records without an abstract.
 
-## Report of AI disagreements
+## Comparing prompts
 
-When both reviewers have finished, all disagreements are settled and the AI has
-answered, the **AI**, **Reconcile** and **Export** tabs offer *Report (HTML)* and
-*Report (Word)*. The report is made with `report()` and lists the records where
-the AI differs from the final decision, split into false exclusions and false
-inclusions. It includes the AI's reasons if you asked for them. It needs
-[Quarto](https://quarto.org) and the R package `quarto`.
+- All prompts are tested on the **same records**.
+- Each record is asked **once** by default. Under *Advanced* you can ask up to 10
+  times, and a record is then included if **any** repetition includes it. This
+  costs more. To compare other cutoffs, use `tabscreen_gpt()` and
+  `screen_analyzer()` in R, as in the vignette.
+- **Small differences can be chance.** With 50 included records, one record
+  changes recall by 2 percentage points.
+- **The best prompt tends to look too good**, because it was tuned on the test
+  set. The fresh sample shows how it does on other records.
+- In `solve_or_guess()`, a ratio with an interval that contains 1 means that the
+  model and the reviewer cannot be told apart. It needs both reviewers' own
+  decisions, because with only the final decision it cannot separate the model
+  from the humans.
 
 ## Good to know
 
-- AI answers marked as uncertain count as *include*.
-- Disagreements between the AI and the humans are shown, but not settled. The
-  final decision always comes from the two reviewers.
-- The question and model are locked once the AI has answered. *Delete AI answers
-  and start over* unlocks them, and the screening must then be paid for again.
-- Several AI requests are sent at once. By default, the number is the available
-  cores minus one. Set it with `run_screening_app("my_review.rds", workers = 4)`.
+- Uncertain answers from the model count as *include*.
+- Records without an abstract are not screened, because they can distort the
+  results. They can be exported separately.
+- If a request fails, the record is screened again with all its repetitions when
+  you click the button again.
+- *Stop* finishes the current chunk of 25 records.
+- The model's reasons come from a new request, which can decide differently. The
+  first decision is kept.
+- To use another prompt after the full screening has started, delete the full
+  screening first.
+- The total price is shown in the app and printed in the R console. It is
+  calculated from the tokens used, so check your OpenAI account for the bill.
+- Several records are screened at once. By default, the number is the available
+  cores minus one. Set it with `run_screening_app(workers = 4)`.
   Use a lower number if you reach the rate limit of your OpenAI account or the
   computer runs short of memory.
-- The reviewers cannot see each other's answers *in the app*. The project file
-  itself is not protected, so do not open it during screening.
+- Reports need [Quarto](https://quarto.org) and the R package `quarto`.
 - The API key is not saved in the project file.

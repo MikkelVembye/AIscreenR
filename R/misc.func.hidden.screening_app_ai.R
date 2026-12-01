@@ -1,34 +1,159 @@
-# Internal functions for the screening app: setup and AI screening
+# Internal functions for the screening app: prompts and AI screening
+#
+# A "run" is one prompt with a model and a number of repetitions. It is screened
+# in three possible stages: "test" (the test set), "check" (a fresh sample) and
+# "full" (all records).
 
-# OpenAI models with a known price
+# OpenAI models with a known price. tabscreen_gpt() rejects gpt-4 and gpt-3.5.
 .screening_models <- function() {
-  unique(grep("^gpt-", model_prizes$model, value = TRUE))
+  models <- unique(grep("^gpt-", model_prizes$model, value = TRUE))
+  models[!grepl("^gpt-(4|3\\.5)", models)]
 }
 
-.set_screening_setup <- function(project, question, model, reasons) {
-  if (!is.null(project$ai)) {
-    stop("The AI has started. Delete the AI answers to change the setup.", call. = FALSE)
+#.........................................
+# Prompts ----
+#.........................................
+
+.add_run <- function(project, prompt, model, reps) {
+  prompt <- trimws(prompt)
+  if (!nzchar(prompt)) stop("Write a prompt.", call. = FALSE)
+  if (!isTRUE(model %in% .screening_models())) stop("Unknown model.", call. = FALSE)
+  if (!is.numeric(reps) || length(reps) != 1 || !reps %in% 1:10) {
+    stop("Repetitions must be a whole number from 1 to 10.", call. = FALSE)
   }
-  question <- trimws(question)
-  if (!nzchar(question)) stop("Write a screening question.", call. = FALSE)
-  stopifnot(model %in% .screening_models())
+  runs <- project$runs
+  if (any(runs$prompt == prompt & runs$model == model & runs$reps == reps)) {
+    stop("This prompt is already tried with the same model and repetitions.", call. = FALSE)
+  }
 
-  project$question <- question
-  project$model <- model
-  project$reasons <- isTRUE(reasons)
+  project$runs <- rbind(
+    runs,
+    data.frame(run_id = project$next_run_id, prompt = prompt, model = model, reps = as.integer(reps))
+  )
+  project$next_run_id <- project$next_run_id + 1L
   project
 }
 
-.delete_ai_answers <- function(project) {
-  project["ai"] <- list(NULL)
-  project["analysis"] <- list(NULL)
-  project$ai_price <- 0
+.get_run <- function(project, run_id) {
+  run <- project$runs[project$runs$run_id == run_id, ]
+  if (nrow(run) != 1) stop("The prompt does not exist.", call. = FALSE)
+  run
+}
+
+.delete_run <- function(project, run_id) {
+  if (isTRUE(project$chosen$run_id == run_id)) {
+    if (any(project$answers$stage == "full")) {
+      stop("This prompt is used for the full screening. Delete the full screening first.", call. = FALSE)
+    }
+    project["chosen"] <- list(NULL)
+  }
+  project$runs <- project$runs[project$runs$run_id != run_id, ]
+  project$answers <- project$answers[project$answers$run_id != run_id, ]
+  project$reasons <- project$reasons[project$reasons$run_id != run_id, ]
   project
 }
 
-# Add the price of one chunk to the total price of the AI screening
-.add_ai_price <- function(project, price) {
-  project$ai_price <- sum(project$ai_price, price, na.rm = TRUE)
+# Select the prompt for the full screening
+.choose_run <- function(project, run_id) {
+  .get_run(project, run_id)
+  if (any(project$answers$stage == "full") && !isTRUE(project$chosen$run_id == run_id)) {
+    stop("The full screening has started. Delete it to choose another prompt.", call. = FALSE)
+  }
+  if (length(project$test_ids) == 0 || length(.missing_ids(project, "test", run_id)) > 0) {
+    stop("Screen the whole test set with this prompt first.", call. = FALSE)
+  }
+
+  # A check of another prompt no longer applies
+  if (!isTRUE(project$chosen$run_id == run_id)) {
+    project$answers <- project$answers[project$answers$stage != "check", ]
+    project$reasons <- project$reasons[project$reasons$stage != "check", ]
+  }
+  project$chosen <- list(run_id = as.integer(run_id))
+  project
+}
+
+.delete_full_answers <- function(project) {
+  project$answers <- project$answers[project$answers$stage != "full", ]
+  project$reasons <- project$reasons[project$reasons$stage != "full", ]
+  project
+}
+
+#.........................................
+# Answers ----
+#.........................................
+
+# One row per request that is kept
+.empty_answers <- function() {
+  data.frame(
+    stage = character(0), run_id = integer(0), studyid = integer(0), n = integer(0),
+    decision_gpt = character(0), decision_binary = numeric(0), model = character(0),
+    prompt_tokens = numeric(0), completion_tokens = numeric(0), submodel = character(0),
+    run_date = character(0)
+  )
+}
+
+# The study IDs that a stage covers
+.stage_ids <- function(project, stage) {
+  switch(
+    stage,
+    test = project$test_ids,
+    check = project$check_ids,
+    full = project$records$studyid[nzchar(project$records$abstract)],
+    stop("Unknown stage.", call. = FALSE)
+  )
+}
+
+.stage_answers <- function(project, stage, run_id) {
+  a <- project$answers
+  a[a$stage == stage & a$run_id == run_id, ]
+}
+
+# Study IDs without answers
+.missing_ids <- function(project, stage, run_id) {
+  setdiff(.stage_ids(project, stage), .stage_answers(project, stage, run_id)$studyid)
+}
+
+# `answers` are rows from the answer_data of tabscreen_gpt()
+.add_answers <- function(project, stage, run_id, answers) {
+  if (is.null(answers) || nrow(answers) == 0) return(project)
+
+  new <- as.data.frame(answers)
+  new$stage <- stage
+  new$run_id <- as.integer(run_id)
+  empty <- .empty_answers()
+  for (column in setdiff(names(empty), names(new))) new[[column]] <- NA
+
+  a <- project$answers
+  old <- a[!(a$stage == stage & a$run_id == run_id & a$studyid %in% new$studyid), ]
+  project$answers <- rbind(old, new[, names(empty)])
+  project
+}
+
+# The reasons come from one extra request per record
+.add_reasons <- function(project, stage, run_id, answers) {
+  if (is.null(answers) || nrow(answers) == 0) return(project)
+
+  new <- data.frame(
+    stage = stage, run_id = as.integer(run_id), studyid = answers$studyid,
+    # The new request can decide differently from the first screening
+    reason = paste0(
+      ifelse(answers$decision_binary == 1, "Include", "Exclude"), " when asked again: ",
+      answers$detailed_description
+    )
+  )
+  r <- project$reasons
+  old <- r[!(r$stage == stage & r$run_id == run_id & r$studyid %in% new$studyid), ]
+  project$reasons <- rbind(old, new)
+  project
+}
+
+#.........................................
+# Prices ----
+#.........................................
+
+# Add the price of one chunk to the total price
+.add_price <- function(project, price) {
+  project$price <- sum(project$price, price, na.rm = TRUE)
   project
 }
 
@@ -48,71 +173,79 @@
   paste0("$", if (price >= 0.01) sprintf("%.2f", price) else format(signif(price, 2), scientific = FALSE))
 }
 
-# Study IDs without an AI answer
-.ai_missing <- function(project) {
-  setdiff(seq_len(nrow(project$refs)), project$ai$studyid)
-}
-
-.ai_decisions <- function(project) {
-  out <- rep(NA_integer_, nrow(project$refs))
-  out[project$ai$studyid] <- as.integer(project$ai$decision_binary)
-  out
-}
-
-# Approximate price of screening the records that have no AI answer yet
-.ai_cost <- function(project) {
-  ids <- .ai_missing(project)
-  if (length(ids) == 0 || !nzchar(project$question)) return(0)
+# Approximate price of screening the records `ids` with a run
+.approximate_cost <- function(project, run_id, ids, reps = NULL) {
+  if (length(ids) == 0) return(0)
+  run <- .get_run(project, run_id)
 
   approximate_price_gpt(
-    data = .screening_records(project$refs)[ids, ],
-    prompt = project$question,
+    data = project$records[ids, c("studyid", "title", "abstract")],
+    prompt = run$prompt,
     studyid = studyid,
     title = title,
     abstract = abstract,
-    model = project$model
+    model = run$model,
+    reps = if (is.null(reps)) run$reps else reps
   )$price_dollar
 }
 
+#.........................................
+# Requests ----
+#.........................................
+
+# Requests per minute allowed for the model. 10000 (the default of
+# tabscreen_gpt()) if it cannot be found.
+.request_rpm <- function(model, api_key) {
+  rpm <- tryCatch(
+    suppressMessages(rate_limits_per_minute(model, api_key = api_key))$requests_per_minute,
+    error = function(e) NULL
+  )
+  if (length(rpm) == 1 && !is.na(rpm) && rpm > 0) rpm else 10000
+}
+
 # Screen some records in the background. The API key is passed on, never saved.
-.start_ai_chunk <- function(chunk, question, model, reasons, api_key) {
+# Returns the answer_data of all repetitions.
+#
+# Each repetition is its own call with reps = 1, because tabscreen_gpt() with
+# reps > 1 stops with an error (and loses all answers) if a record has both
+# failed and successful requests.
+.start_chunk <- function(chunk, prompt, model, reps, rpm, reasons, api_key) {
   future::future(
-    AIscreenR::tabscreen_gpt(
-      data = chunk, prompt = question, studyid = studyid, title = title, abstract = abstract,
-      model = model, api_key = api_key, decision_description = reasons,
-      messages = FALSE, progress = FALSE
-    ),
+    lapply(seq_len(reps), function(i) {
+      answers <- AIscreenR::tabscreen_gpt(
+        data = chunk, prompt = prompt, studyid = studyid, title = title, abstract = abstract,
+        model = model, rpm = rpm, api_key = api_key, decision_description = reasons,
+        messages = FALSE, progress = FALSE
+      )$answer_data
+      answers$n <- i
+      answers
+    }),
     globals = list(
-      chunk = chunk, question = question, model = model, reasons = reasons, api_key = api_key
+      chunk = chunk, prompt = prompt, model = model, reps = reps, rpm = rpm,
+      reasons = reasons, api_key = api_key
     ),
     packages = "AIscreenR",
     seed = TRUE
   )
 }
 
-# Split the result of a finished chunk into good answers and failed requests
-.ai_chunk_result <- function(job) {
+# Split the result of a finished chunk into good answers and failed requests. A
+# record is only kept when all its repetitions worked, so it is later screened
+# again with all of them.
+.chunk_result <- function(job) {
   res <- tryCatch(suppressWarnings(future::value(job)), error = function(e) e)
   if (inherits(res, "error")) {
-    return(list(answers = NULL, n_failed = NA_integer_, error = conditionMessage(res)))
+    return(list(answers = NULL, error = conditionMessage(res), price = 0))
   }
 
-  answers <- res$answer_data
+  all_answers <- as.data.frame(dplyr::bind_rows(res))
+  answers <- all_answers
   answers$studyid <- as.integer(as.character(answers$studyid)) # tabscreen_gpt() returns a factor
-  ok <- !is.na(answers$decision_binary)
+  failed <- is.na(answers$decision_binary)
 
   list(
-    answers = answers[ok, ],
-    n_failed = sum(!ok),
-    error = if (any(!ok)) as.character(answers$decision_gpt[!ok][1]),
-    price = .token_price(res$answer_data) # Includes failed requests that used tokens
+    answers = answers[!answers$studyid %in% answers$studyid[failed], ],
+    error = if (any(failed)) as.character(answers$decision_gpt[failed][1]),
+    price = .token_price(all_answers) # Includes failed requests that used tokens
   )
-}
-
-.add_ai_answers <- function(project, answers) {
-  if (is.null(answers) || nrow(answers) == 0) return(project)
-  old <- if (!is.null(project$ai)) project$ai[!project$ai$studyid %in% answers$studyid, ]
-  project$ai <- dplyr::bind_rows(old, answers)
-  project["analysis"] <- list(NULL) # Saved results no longer match the answers
-  project
 }

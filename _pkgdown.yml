@@ -25,7 +25,7 @@ reference:
       - screen_errors.chatgpt
 
   - title: "Screening app"
-    desc: "Double screening by two reviewers and AI in a local Shiny app"
+    desc: "Test and use a GPT model as second screener in a local Shiny app"
     contents:
       - run_screening_app
 
@@ -109,7 +109,7 @@ articles:
     contents:
       - Using-GPT-API-Models-For-Screening
 
-  - title: Double screening in a Shiny app
+  - title: Screening in a Shiny app
     navbar: ~
     contents:
       - articles/screening-app

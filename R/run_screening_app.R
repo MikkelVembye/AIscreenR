@@ -1,16 +1,18 @@
-#' @title Double screen titles and abstracts in a Shiny app
+#' @title Use a GPT model as second screener in a Shiny app
 #'
 #' @description
 #' `r lifecycle::badge("experimental")`<br>
 #' <br>
-#' Opens a local Shiny app for double screening the titles and abstracts of a RIS
-#' file. Two human reviewers (`human1` and `human2`) and an OpenAI GPT model
-#' screen every record.
+#' Opens a local Shiny app that follows the vignette
+#' "Using GPT API Models For Screening". The humans screen titles and abstracts
+#' \emph{before} using the app. In the app, prompts are refined on a test set,
+#' and the chosen prompt is then used to screen all records with an OpenAI GPT
+#' model.
 #'
-#' @param project Character string with the path to the project file, ending in
-#'   `.rds`. If the file exists, the app continues that project. Otherwise, the
-#'   file is created when a RIS file is uploaded in the app. An existing file is
-#'   never replaced by an upload.
+#' @param project Optional path to a project file, ending in `.rds`. By default
+#'   (`NULL`), the project is created or opened inside the app. If the file
+#'   exists, the app opens it. Otherwise, the app suggests that folder and name
+#'   for a new project. An existing file is never replaced by an upload.
 #' @param workers Number of R processes that work at the same time during AI
 #'   screening (requests sent at once) and during the [solve_or_guess()]
 #'   analysis. Default is the number of available cores minus one. Each worker uses
@@ -19,36 +21,43 @@
 #'   happens, or `1` to send one request at a time.
 #' @param ... Further arguments passed to `shiny::runApp()`.
 #'
-#' @details The tabs of the app are used in this order:
+#' @details The steps of the app are used in this order:
 #' \enumerate{
-#'   \item **Upload** a RIS file and create the project.
-#'   \item **Setup**: write the screening question and choose the model.
-#'   \item **Screen**: the two reviewers take turns on the same computer. Use
-#'     "Hand over" before the other reviewer takes over, and "I am finished" after
-#'     the last record. Answers are locked when both have finished.
-#'   \item **AI**: screen the records with [tabscreen_gpt()]. This costs money and
-#'     can run while the reviewers screen. Uncertain AI answers count as include.
-#'   \item **Reconcile**: the reviewers settle the records they disagree on.
-#'   \item **Compare**: the AI against the final human decision, using
-#'     [screen_analyzer()], and the three original answers, using [solve_or_guess()].
-#'   \item **Export** an Excel file, or a RIS file with one note line per record.
-#'     The Excel file has the sheets `answer_data` (the AI answers as returned by
-#'     [tabscreen_gpt()]) and `decisions` (human, AI and final decisions).
+#'   \item **Data**: open a saved project, or choose a folder and a name for a new
+#'     one. For a new project, load a RIS file with the records the humans excluded
+#'     and one with the records they included (the final human decision). A third file with
+#'     records no human has screened is optional. Instead of RIS files, one `.rds`
+#'     file with a data frame can be loaded, with the columns `title`, `abstract`
+#'     and `human_code` (1 = include, 0 = exclude, missing = not screened by
+#'     humans). To use [solve_or_guess()], also load a CSV or Excel file with the columns `eppi_id`, `human1` and `human2`
+#'     (1 = include, 0 = exclude): the decisions of each reviewer.
+#'   \item **Test set**: draw a random sample of 100 or 200 records with a chosen
+#'     number of included records. See [sample_references()].
+#'   \item **Test prompts**: try one or more prompts on the test set with
+#'     [tabscreen_gpt()].
+#'   \item **Choose prompt**: compare the prompts with [screen_analyzer()] and
+#'     [solve_or_guess()], look at the disagreements, ask for the model's reasons
+#'     and choose a prompt. The chosen prompt can be checked on a fresh sample.
+#'   \item **Screen all**: screen every record with an abstract, including those
+#'     in the test set, with the chosen prompt.
+#'   \item **Results**: the full screening against the human decisions, the
+#'     disagreements, and downloads: an Excel file with everything, and RIS files
+#'     with the records the AI includes and the records without an abstract.
 #' }
-#' When both reviewers have finished, all disagreements are settled and the AI has
-#' answered, the AI, Reconcile and Export tabs offer a [report()] of the records
-#' where the AI differs from the final decision, as HTML or Word. This needs
-#' Quarto and the package `quarto`.
+#' Each record is asked once by default. If more repetitions are chosen, the AI
+#' includes a record when any of them includes it. Uncertain AI answers count as
+#' include. Records without an abstract are not screened.
 #'
-#' The total price of the AI screening is shown on the AI tab and printed in the
-#' R console. It is calculated from the tokens used and the package's price list,
-#' and may differ from the `price_dollar` of [tabscreen_gpt()], which rounds each
-#' request.
-#' The reviewers do not see each other's answers or the AI answers in the app
-#' while screening. The project file itself is not encrypted. The API key is not
-#' saved in the project file.
+#' The Choose prompt and Results steps offer a [report()] of the disagreements, as
+#' HTML or Word. This needs Quarto and the package `quarto`.
 #'
-#' The app requires the packages `shiny`, `DT`, `future` and `writexl`.
+#' The total price is shown in the app and printed in the R console. It is
+#' calculated from the tokens used and the package's price list, and may differ
+#' from the `price_dollar` of [tabscreen_gpt()], which rounds each request. The
+#' API key is not saved in the project file.
+#'
+#' The app requires the packages `shiny`, `DT`, `future` and `writexl`. Reading
+#' Excel files needs `readxl`, and loading a prompt from Word needs `readtext`.
 #'
 #' @return No return value, called to start the app.
 #'
@@ -56,20 +65,23 @@
 #'
 #' @examples
 #' \dontrun{
+#' run_screening_app()
+#'
+#' # Open a project directly
 #' run_screening_app("my_review.rds")
 #'
 #' # Send at most 4 requests at once
-#' run_screening_app("my_review.rds", workers = 4)
+#' run_screening_app(workers = 4)
 #' }
-run_screening_app <- function(project, workers = max(1, future::availableCores() - 1), ...) {
+run_screening_app <- function(project = NULL, workers = max(1, future::availableCores() - 1), ...) {
 
-  if (missing(project) || !is.character(project) || length(project) != 1 ||
-      !grepl("\\.rds$", project, ignore.case = TRUE)) {
-    stop("`project` must be a file path ending in \".rds\", e.g. \"my_review.rds\".", call. = FALSE)
-  }
-
-  if (!dir.exists(dirname(project))) {
-    stop("The folder \"", dirname(project), "\" does not exist.", call. = FALSE)
+  if (!is.null(project)) {
+    if (!is.character(project) || length(project) != 1 || !grepl("\\.rds$", project, ignore.case = TRUE)) {
+      stop("`project` must be a file path ending in \".rds\", e.g. \"my_review.rds\".", call. = FALSE)
+    }
+    if (!dir.exists(dirname(project))) {
+      stop("The folder \"", dirname(project), "\" does not exist.", call. = FALSE)
+    }
   }
 
   rlang::check_installed(c("shiny", "DT", "future", "writexl"), reason = "to run the screening app.")
@@ -79,14 +91,18 @@ run_screening_app <- function(project, workers = max(1, future::availableCores()
     stop("`workers` must be a whole number of at least 1.", call. = FALSE)
   }
 
-  # Use the full path, because Shiny changes the working directory while the app runs
-  project <- file.path(normalizePath(dirname(project), winslash = "/"), basename(project))
+  if (!is.null(project)) {
+    # Use the full path, because Shiny changes the working directory while the app runs
+    project <- file.path(normalizePath(dirname(project), winslash = "/"), basename(project))
 
-  # Fail before the app opens if the file is not a screening project
-  if (file.exists(project)) .load_screening_project(project)
+    # Fail before the app opens if the file is not a screening project
+    if (file.exists(project)) .load_screening_project(project)
+  }
 
   old_options <- options(
     AIscreenR.screening_project = project,
+    # The app suggests to save projects here
+    AIscreenR.screening_folder = normalizePath(getwd(), winslash = "/"),
     shiny.maxRequestSize = 50 * 1024^2 # Shiny's default upload limit is 5 MB
   )
   on.exit(options(old_options), add = TRUE)

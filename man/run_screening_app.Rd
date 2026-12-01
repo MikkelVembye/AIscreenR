@@ -2,15 +2,19 @@
 % Please edit documentation in R/run_screening_app.R
 \name{run_screening_app}
 \alias{run_screening_app}
-\title{Double screen titles and abstracts in a Shiny app}
+\title{Use a GPT model as second screener in a Shiny app}
 \usage{
-run_screening_app(project, workers = max(1, future::availableCores() - 1), ...)
+run_screening_app(
+  project = NULL,
+  workers = max(1, future::availableCores() - 1),
+  ...
+)
 }
 \arguments{
-\item{project}{Character string with the path to the project file, ending in
-\code{.rds}. If the file exists, the app continues that project. Otherwise, the
-file is created when a RIS file is uploaded in the app. An existing file is
-never replaced by an upload.}
+\item{project}{Optional path to a project file, ending in \code{.rds}. By default
+(\code{NULL}), the project is created or opened inside the app. If the file
+exists, the app opens it. Otherwise, the app suggests that folder and name
+for a new project. An existing file is never replaced by an upload.}
 
 \item{workers}{Number of R processes that work at the same time during AI
 screening (requests sent at once) and during the \code{\link[=solve_or_guess]{solve_or_guess()}}
@@ -27,47 +31,59 @@ No return value, called to start the app.
 \description{
 \ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}}\if{html}{\out{<br>}}
 \if{html}{\out{<br>}}
-Opens a local Shiny app for double screening the titles and abstracts of a RIS
-file. Two human reviewers (\code{human1} and \code{human2}) and an OpenAI GPT model
-screen every record.
+Opens a local Shiny app that follows the vignette
+"Using GPT API Models For Screening". The humans screen titles and abstracts
+\emph{before} using the app. In the app, prompts are refined on a test set,
+and the chosen prompt is then used to screen all records with an OpenAI GPT
+model.
 }
 \details{
-The tabs of the app are used in this order:
+The steps of the app are used in this order:
 \enumerate{
-\item \strong{Upload} a RIS file and create the project.
-\item \strong{Setup}: write the screening question and choose the model.
-\item \strong{Screen}: the two reviewers take turns on the same computer. Use
-"Hand over" before the other reviewer takes over, and "I am finished" after
-the last record. Answers are locked when both have finished.
-\item \strong{AI}: screen the records with \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}. This costs money and
-can run while the reviewers screen. Uncertain AI answers count as include.
-\item \strong{Reconcile}: the reviewers settle the records they disagree on.
-\item \strong{Compare}: the AI against the final human decision, using
-\code{\link[=screen_analyzer]{screen_analyzer()}}, and the three original answers, using \code{\link[=solve_or_guess]{solve_or_guess()}}.
-\item \strong{Export} an Excel file, or a RIS file with one note line per record.
-The Excel file has the sheets \code{answer_data} (the AI answers as returned by
-\code{\link[=tabscreen_gpt]{tabscreen_gpt()}}) and \code{decisions} (human, AI and final decisions).
+\item \strong{Data}: open a saved project, or choose a folder and a name for a new
+one. For a new project, load a RIS file with the records the humans excluded
+and one with the records they included (the final human decision). A third file with
+records no human has screened is optional. Instead of RIS files, one \code{.rds}
+file with a data frame can be loaded, with the columns \code{title}, \code{abstract}
+and \code{human_code} (1 = include, 0 = exclude, missing = not screened by
+humans). To use \code{\link[=solve_or_guess]{solve_or_guess()}}, also load a CSV or Excel file with the columns \code{eppi_id}, \code{human1} and \code{human2}
+(1 = include, 0 = exclude): the decisions of each reviewer.
+\item \strong{Test set}: draw a random sample of 100 or 200 records with a chosen
+number of included records. See \code{\link[=sample_references]{sample_references()}}.
+\item \strong{Test prompts}: try one or more prompts on the test set with
+\code{\link[=tabscreen_gpt]{tabscreen_gpt()}}.
+\item \strong{Choose prompt}: compare the prompts with \code{\link[=screen_analyzer]{screen_analyzer()}} and
+\code{\link[=solve_or_guess]{solve_or_guess()}}, look at the disagreements, ask for the model's reasons
+and choose a prompt. The chosen prompt can be checked on a fresh sample.
+\item \strong{Screen all}: screen every record with an abstract, including those
+in the test set, with the chosen prompt.
+\item \strong{Results}: the full screening against the human decisions, the
+disagreements, and downloads: an Excel file with everything, and RIS files
+with the records the AI includes and the records without an abstract.
 }
-When both reviewers have finished, all disagreements are settled and the AI has
-answered, the AI, Reconcile and Export tabs offer a \code{\link[=report]{report()}} of the records
-where the AI differs from the final decision, as HTML or Word. This needs
-Quarto and the package \code{quarto}.
+Each record is asked once by default. If more repetitions are chosen, the AI
+includes a record when any of them includes it. Uncertain AI answers count as
+include. Records without an abstract are not screened.
 
-The total price of the AI screening is shown on the AI tab and printed in the
-R console. It is calculated from the tokens used and the package's price list,
-and may differ from the \code{price_dollar} of \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}, which rounds each
-request.
-The reviewers do not see each other's answers or the AI answers in the app
-while screening. The project file itself is not encrypted. The API key is not
-saved in the project file.
+The Choose prompt and Results steps offer a \code{\link[=report]{report()}} of the disagreements, as
+HTML or Word. This needs Quarto and the package \code{quarto}.
 
-The app requires the packages \code{shiny}, \code{DT}, \code{future} and \code{writexl}.
+The total price is shown in the app and printed in the R console. It is
+calculated from the tokens used and the package's price list, and may differ
+from the \code{price_dollar} of \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}, which rounds each request. The
+API key is not saved in the project file.
+
+The app requires the packages \code{shiny}, \code{DT}, \code{future} and \code{writexl}. Reading
+Excel files needs \code{readxl}, and loading a prompt from Word needs \code{readtext}.
 }
 \examples{
 \dontrun{
+run_screening_app()
+
+# Open a project directly
 run_screening_app("my_review.rds")
 
 # Send at most 4 requests at once
-run_screening_app("my_review.rds", workers = 4)
+run_screening_app(workers = 4)
 }
 }
