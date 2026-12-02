@@ -419,6 +419,16 @@ ui <- shiny::fluidPage(
               shiny::uiOutput("prompt_cost"),
               shiny::actionButton("test_prompt", "Test this prompt", class = "btn-primary btn-lg btn-block"),
               section(
+                "Write a prompt from my protocol",
+                shiny::p(class = "muted", paste(
+                  "The AI reads your protocol (a Word, PDF or text file) and writes a prompt for you.",
+                  "Your protocol is sent to the AI company. It takes about a minute and costs a few cents.",
+                  "Works with OpenAI (gpt) only for now."
+                )),
+                shiny::fileInput("protocol_file", NULL, accept = c(".docx", ".pdf", ".txt"), buttonLabel = "Choose protocol"),
+                shiny::actionButton("build_from_protocol", "Write the prompt", class = "btn-default btn-block")
+              ),
+              section(
                 "More settings",
                 shiny::fileInput("prompt_file", "Load the prompt from a Word file", accept = ".docx"),
                 show_if(
@@ -1591,6 +1601,48 @@ server <- function(input, output, session) {
     text <- tryCatch(readtext::readtext(input$prompt_file$datapath)$text, error = function(e) e)
     if (inherits(text, "error")) return(notify(conditionMessage(text)))
     shiny::updateTextAreaInput(session, "prompt", value = trimws(gsub("\\s*\n\\s*", " ", text)))
+  })
+
+  # The AI reads the protocol and writes a prompt, which is put in the prompt field
+  shiny::observeEvent(input$build_from_protocol, {
+    if (is.null(chosen_engine())) return(notify("Choose the AI first (step 1)."))
+    if (!identical(chosen_engine(), "gpt")) {
+      return(notify("Writing a prompt from a protocol only works with OpenAI (gpt) for now. Choose it in step 1."))
+    }
+    if (!ai_ready()) return(notify("Set the API key first (step 1)."))
+    if (is.null(input$protocol_file)) return(notify("Choose your protocol file first."))
+    shiny::req(!ai_running())
+
+    default <- app$.screening_defaults
+    res <- shiny::withProgress(
+      message = "Reading your protocol and writing a prompt. This takes about a minute...",
+      tryCatch(
+        app$build_prompt(
+          input$protocol_file$datapath,
+          model = or_default(input$model, engines$gpt$default_model),
+          reasoning_effort = or_default(input$reasoning_effort, default$reasoning_effort),
+          api_key = key_for("gpt"),
+          messages = FALSE, progress = FALSE
+        ),
+        error = function(e) e
+      )
+    )
+    if (inherits(res, "error")) return(notify(conditionMessage(res)))
+
+    shiny::updateTextAreaInput(session, "prompt", value = res$prompt)
+    shiny::showModal(shiny::modalDialog(
+      title = "Your prompt is ready",
+      shiny::p("It is in the prompt box. Read it, change what you want, and then press \"Test this prompt\"."),
+      if (length(res$unclear_points) > 0) {
+        shiny::tagList(
+          shiny::p("The AI found these points unclear in your protocol. You may want to settle them in the prompt:"),
+          shiny::tags$ul(lapply(res$unclear_points, shiny::tags$li))
+        )
+      },
+      shiny::p(class = "muted", app$.price_message(res$price_dollar, res$input_tokens, res$output_tokens)),
+      easyClose = TRUE,
+      footer = shiny::modalButton("Close")
+    ))
   })
 
   # The prompt and the settings in the fields

@@ -74,7 +74,7 @@ Each prompt is screened with the AI that was chosen when it was written, and
 this is saved in the project. Each record is asked once by default. If more
 repetitions are chosen, the AI includes a record when any of them includes it.
 Uncertain AI answers count as include. Records without an abstract are not
-screened. Under "More settings", the repetitions and the \code{overinclusive} and
+screened. With OpenAI (\code{tabscreen_gpt()}), "Write a prompt from my protocol" sends a Word, PDF or text protocol to the AI, which writes a prompt with \code{\link[=build_prompt]{build_prompt()}} and puts it in the prompt box. Under "More settings", the repetitions and the \code{overinclusive} and
 \code{confidence} arguments can be chosen for each prompt. The \code{reasoning_effort} can
 be chosen for \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}, \code{\link[=tabscreen_claude]{tabscreen_claude()}} and \code{\link[=tabscreen_gemini]{tabscreen_gemini()}}.
 The \code{verbosity} of \code{\link[=tabscreen_gpt]{tabscreen_gpt()}} is always \code{"low"}. Only \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}
@@ -90,7 +90,7 @@ that are not in the price list (such as models in Ollama) have no price. The
 API key is not saved in the project file.
 
 The app requires the packages \code{shiny}, \code{DT}, \code{future} and \code{writexl}. Reading
-Excel files needs \code{readxl}, and loading a prompt from Word needs \code{readtext}.
+Excel files needs \code{readxl}, and loading a prompt from Word needs \code{readtext}. Writing a prompt from a protocol with \code{\link[=build_prompt]{build_prompt()}} needs no extra package for Word and text files, and \code{pdftools} for PDF files.
 }
 \examples{
 \dontrun{

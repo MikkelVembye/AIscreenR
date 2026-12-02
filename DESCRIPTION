@@ -43,6 +43,7 @@ Suggests:
     testthat (>= 3.0.0),
     withr,
     readtext,
+    pdftools,
     quarto,
     shiny,
     DT,

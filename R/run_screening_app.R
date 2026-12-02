@@ -57,7 +57,7 @@
 #' this is saved in the project. Each record is asked once by default. If more
 #' repetitions are chosen, the AI includes a record when any of them includes it.
 #' Uncertain AI answers count as include. Records without an abstract are not
-#' screened. Under "More settings", the repetitions and the `overinclusive` and
+#' screened. With OpenAI (`tabscreen_gpt()`), "Write a prompt from my protocol" sends a Word, PDF or text protocol to the AI, which writes a prompt with [build_prompt()] and puts it in the prompt box. Under "More settings", the repetitions and the `overinclusive` and
 #' `confidence` arguments can be chosen for each prompt. The `reasoning_effort` can
 #' be chosen for [tabscreen_gpt()], [tabscreen_claude()] and [tabscreen_gemini()].
 #' The `verbosity` of [tabscreen_gpt()] is always `"low"`. Only [tabscreen_gpt()]
@@ -73,7 +73,7 @@
 #' API key is not saved in the project file.
 #'
 #' The app requires the packages `shiny`, `DT`, `future` and `writexl`. Reading
-#' Excel files needs `readxl`, and loading a prompt from Word needs `readtext`.
+#' Excel files needs `readxl`, and loading a prompt from Word needs `readtext`. Writing a prompt from a protocol with [build_prompt()] needs no extra package for Word and text files, and `pdftools` for PDF files.
 #'
 #' @return No return value, called to start the app.
 #'

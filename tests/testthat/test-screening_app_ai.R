@@ -634,3 +634,71 @@ test_that("a prompt cannot be tested before an AI is chosen, and a missing key i
     expect_false(ai_running())
   })
 })
+
+test_that("the app writes a prompt from a protocol with the chosen AI and key", {
+  skip_if_no_app()
+  withr::local_envvar(OPENAI_API_KEY = "saved-openai-key")
+  local_ai_project(reps = 1)
+  protocol <- withr::local_tempfile(fileext = ".txt")
+  writeLines("Include randomised trials of tutoring.", protocol)
+  calls <- list()
+  testthat::local_mocked_bindings(
+    build_prompt = function(protocol, ..., model, api_key, reasoning_effort) {
+      calls[[length(calls) + 1]] <<- list(
+        protocol = protocol, model = model, api_key = api_key, reasoning_effort = reasoning_effort, extra = list(...)
+      )
+      list(prompt = "Built prompt", unclear_points = c("Comparator unclear"), price_dollar = 0.05)
+    }
+  )
+
+  shiny::testServer(app_dir(), {
+    session$setInputs(protocol_file = list(name = "p.txt", datapath = protocol))
+
+    # Nothing happens before the AI is chosen
+    session$setInputs(build_from_protocol = 1)
+    expect_length(calls, 0)
+
+    choose_ai(session, "gpt")
+    session$setInputs(model = "gpt-6-luna", reasoning_effort = "high", build_from_protocol = 2)
+
+    expect_length(calls, 1)
+    expect_equal(calls[[1]]$protocol, protocol)
+    expect_equal(calls[[1]]$model, "gpt-6-luna")
+    expect_equal(calls[[1]]$api_key, "saved-openai-key")
+    expect_equal(calls[[1]]$reasoning_effort, "high")
+    expect_false(calls[[1]]$extra$messages)
+    expect_false(calls[[1]]$extra$progress)
+  })
+})
+
+test_that("writing a prompt from a protocol needs OpenAI, a key and a file", {
+  skip_if_no_app()
+  withr::local_envvar(OPENAI_API_KEY = "saved-openai-key", ANTHROPIC_API_KEY = "saved-claude-key")
+  local_ai_project(reps = 1)
+  protocol <- withr::local_tempfile(fileext = ".txt")
+  writeLines("Protocol", protocol)
+  n <- 0
+  testthat::local_mocked_bindings(
+    build_prompt = function(...) {
+      n <<- n + 1
+      stop("The AI did not answer")
+    }
+  )
+
+  shiny::testServer(app_dir(), {
+    # Another AI: nothing is sent
+    choose_ai(session, "claude")
+    session$setInputs(protocol_file = list(name = "p.txt", datapath = protocol), build_from_protocol = 1)
+    expect_equal(n, 0)
+
+    # OpenAI, but no file
+    choose_ai(session, "gpt")
+    session$setInputs(protocol_file = NULL, build_from_protocol = 2)
+    expect_equal(n, 0)
+
+    # An error from the function is shown and does not stop the app
+    session$setInputs(protocol_file = list(name = "p.txt", datapath = protocol), model = "gpt-6-luna", build_from_protocol = 3)
+    expect_equal(n, 1)
+    expect_no_error(session$setInputs(prompt = "still works"))
+  })
+})

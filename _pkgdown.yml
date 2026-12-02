@@ -28,6 +28,7 @@ reference:
     desc: "Test and use a GPT model as second screener in a local Shiny app"
     contents:
       - run_screening_app
+      - build_prompt
 
   - title: "Analyze screening performance"
     desc: "R functions to analyze agreement between humans and GPT"

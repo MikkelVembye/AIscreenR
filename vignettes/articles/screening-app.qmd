@@ -90,6 +90,9 @@ you scroll, and so do the *Back* and *Continue* buttons at the bottom.
    - *More options*: the prompt text, deleting a prompt, the agreement between each
      pair, *Add solve_or_guess() results* (the AI's solving probability and its
      ratio to each reviewer), and screening a fresh sample to check the chosen prompt.
+   - *Write a prompt from my protocol* (under the prompt, OpenAI only): choose your protocol (Word, PDF or text)
+     file, and the AI writes a prompt for you with `build_prompt()` and lists what is
+     unclear in the protocol. Read and edit the prompt before you test it.
    - *More settings* (under the prompt): load the prompt from Word, reasoning effort,
      repetitions, uncertain answers and confidence.
 5. **Screen everything**: screen **all** records with an abstract with the chosen
