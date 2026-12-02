@@ -2,7 +2,7 @@
 % Please edit documentation in R/run_screening_app.R
 \name{run_screening_app}
 \alias{run_screening_app}
-\title{Use a GPT model as second screener in a Shiny app}
+\title{Use an AI model as second screener in a Shiny app}
 \usage{
 run_screening_app(
   project = NULL,
@@ -19,8 +19,8 @@ for a new project. An existing file is never replaced by an upload.}
 \item{workers}{Number of R processes that work at the same time during AI
 screening (requests sent at once) and during the \code{\link[=solve_or_guess]{solve_or_guess()}}
 analysis. Default is the number of available cores minus one. Each worker uses
-memory, and more requests at once can reach the rate limit of your OpenAI
-account (see \code{\link[=rate_limits_per_minute]{rate_limits_per_minute()}}). Use a lower number if that
+memory, and more requests at once can reach the rate limit of your account
+(see \code{\link[=rate_limits_per_minute]{rate_limits_per_minute()}} for OpenAI). Use a lower number if that
 happens, or \code{1} to send one request at a time.}
 
 \item{...}{Further arguments passed to \code{shiny::runApp()}.}
@@ -33,14 +33,22 @@ No return value, called to start the app.
 \if{html}{\out{<br>}}
 Opens a local Shiny app that follows the vignette
 "Using GPT API Models For Screening". The humans screen titles and abstracts
-\emph{before} using the app. In the app, prompts are refined on a test set,
-and the chosen prompt is then used to screen all records with an OpenAI GPT
-model.
+\emph{before} using the app. In the app, you first choose which \verb{tabscreen_*()}
+function to use (\code{\link[=tabscreen_gpt]{tabscreen_gpt()}}, \code{\link[=tabscreen_claude]{tabscreen_claude()}}, \code{\link[=tabscreen_gemini]{tabscreen_gemini()}},
+\code{\link[=tabscreen_mistral]{tabscreen_mistral()}}, \code{\link[=tabscreen_groq]{tabscreen_groq()}} or \code{\link[=tabscreen_ollama]{tabscreen_ollama()}}) and which
+API key to use. Prompts are then refined on a test set, and the chosen prompt
+is used to screen all records.
 }
 \details{
-The steps of the app are used in this order:
+The steps of the app are used in this order. The bar with the steps and
+the Back and Continue buttons are always in view.
 \enumerate{
-\item \strong{Data}: open a saved project, or choose a folder and a name for a new
+\item \strong{Choose AI}: click the function to use. Then choose the API key: the
+key saved in the environment (e.g. \code{OPENAI_API_KEY}, \code{ANTHROPIC_API_KEY},
+\code{GEMINI_API_KEY}, \code{MISTRAL_API_KEY} or \code{GROQ_API_KEY}) if there is one, or a
+new key that is typed in. A typed key is only used while the app is open.
+\code{\link[=tabscreen_ollama]{tabscreen_ollama()}} needs no key.
+\item \strong{Your records}: open a saved project, or choose a folder and a name for a new
 one. For a new project, load a RIS file with the records the humans excluded
 and one with the records they included (the final human decision). A third file with
 records no human has screened is optional. Instead of RIS files, one \code{.rds}
@@ -50,30 +58,35 @@ humans). To use \code{\link[=solve_or_guess]{solve_or_guess()}}, also load a CSV
 (1 = include, 0 = exclude): the decisions of each reviewer.
 \item \strong{Test set}: draw a random sample of a chosen size (e.g. 200 records)
 with a chosen number of included records. See \code{\link[=sample_references]{sample_references()}}.
-\item \strong{Test prompts}: try one or more prompts on the test set with
-\code{\link[=tabscreen_gpt]{tabscreen_gpt()}}.
-\item \strong{Choose prompt}: compare the prompts with \code{\link[=screen_analyzer]{screen_analyzer()}} and
-\code{\link[=solve_or_guess]{solve_or_guess()}}, look at the disagreements, ask for the model's reasons
-and choose a prompt. The chosen prompt can be checked on a fresh sample.
-\item \strong{Screen all}: screen every record with an abstract, including those
-in the test set, with the chosen prompt.
-\item \strong{Results}: the full screening against the human decisions, the
-disagreements, and downloads: an Excel file with everything, and RIS files
-with the records the AI includes and the records without an abstract.
+\item \strong{Try prompts}: on one page, write a prompt, test it on the test set,
+compare the prompts with \code{\link[=screen_analyzer]{screen_analyzer()}} and \code{\link[=solve_or_guess]{solve_or_guess()}}, look at
+the disagreements, ask for the model's reasons and choose a prompt. The
+chosen prompt can be checked on a fresh sample.
+\item \strong{Screen everything}: screen every record with an abstract, including
+those in the test set, with the chosen prompt. The results are on the same
+page: the full screening against the human decisions, the disagreements, and
+downloads. The Excel file has two sheets: "Full screening" (every record with
+the human decisions and the AI results) and "Test set" (the same for the test
+set and the fresh sample). There are also RIS files with the records the AI
+includes and the records without an abstract.
 }
-Each record is asked once by default. If more repetitions are chosen, the AI
-includes a record when any of them includes it. Uncertain AI answers count as
-include. Records without an abstract are not screened. Under "Advanced", the
-repetitions and the \code{reasoning_effort}, \code{overinclusive} and \code{confidence}
-arguments of \code{\link[=tabscreen_gpt]{tabscreen_gpt()}} can be chosen for each prompt. The \code{verbosity}
-is always \code{"low"}.
+Each prompt is screened with the AI that was chosen when it was written, and
+this is saved in the project. Each record is asked once by default. If more
+repetitions are chosen, the AI includes a record when any of them includes it.
+Uncertain AI answers count as include. Records without an abstract are not
+screened. Under "More settings", the repetitions and the \code{overinclusive} and
+\code{confidence} arguments can be chosen for each prompt. The \code{reasoning_effort} can
+be chosen for \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}, \code{\link[=tabscreen_claude]{tabscreen_claude()}} and \code{\link[=tabscreen_gemini]{tabscreen_gemini()}}.
+The \code{verbosity} of \code{\link[=tabscreen_gpt]{tabscreen_gpt()}} is always \code{"low"}. Only \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}
+has its request limit looked up. The other functions use their default.
 
-The Choose prompt and Results steps offer a \code{\link[=report]{report()}} of the disagreements, as
-HTML or Word. This needs Quarto and the package \code{quarto}.
+The Try prompts and Screen everything steps offer a \code{\link[=report]{report()}} of the
+disagreements, as HTML or Word. This needs Quarto and the package \code{quarto}.
 
 The total price is shown in the app and printed in the R console. It is
 calculated from the tokens used and the package's price list, and may differ
-from the \code{price_dollar} of \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}, which rounds each request. The
+from the \code{price_dollar} of \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}, which rounds each request. Models
+that are not in the price list (such as models in Ollama) have no price. The
 API key is not saved in the project file.
 
 The app requires the packages \code{shiny}, \code{DT}, \code{future} and \code{writexl}. Reading

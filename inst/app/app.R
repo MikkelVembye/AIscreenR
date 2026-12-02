@@ -1,9 +1,10 @@
 # Screening app. Start it with AIscreenR::run_screening_app().
 # The logic is in the package: R/misc.func.hidden.screening_app*.R
 #
-# The app is a row of steps with one job each. The input fields are fixed parts
-# of the page, so they keep their content when the AI saves answers in the
-# background.
+# The app is a row of steps with one job each. The top bar (where you are) and the
+# bottom bar (Back and Continue) are always visible, so there is no need to scroll to
+# find them. The input fields are fixed parts of the page, so they keep their
+# content when the AI saves answers in the background.
 
 # The package must be attached, because its functions use data such as
 # model_prizes, which is not found with only AIscreenR::run_screening_app()
@@ -12,15 +13,14 @@ library(AIscreenR)
 app <- asNamespace("AIscreenR") # Gives access to the internal functions
 
 steps <- c(
-  data = "Data",
+  ai = "Choose AI",
+  data = "Your records",
   testset = "Test set",
-  prompts = "Test prompts",
-  compare = "Choose prompt",
-  full = "Screen all",
-  results = "Results"
+  prompts = "Try prompts",
+  results = "Screen everything"
 )
 
-has_r_key <- nzchar(tryCatch(app$get_api_key(), error = function(e) ""))
+engines <- app$.screening_engines
 
 or_default <- function(x, default) if (is.null(x)) default else x
 
@@ -47,13 +47,25 @@ style <- "
   }
   body { background: var(--page); color: var(--text); font-size: 15px; }
   a, a:hover, a:focus { color: var(--accent-dark); }
-  .page { max-width: 1140px; margin: 0 auto; padding: 24px 16px 60px; }
-  h2.app-title { margin: 0 0 16px; font-weight: 600; color: var(--accent-dark); }
-  h3.step-title { margin: 8px 0 4px; font-weight: 600; }
-  p.step-help { color: var(--muted); margin-bottom: 20px; font-size: 16px; }
+  .container-fluid { padding: 0; }
 
-  .stepper { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
-  .step { flex: 1 1 150px; display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  /* The top bar and the bottom bar stay in view, so the page never has to be scrolled
+     to see where you are or to go to the next step */
+  .topbar { position: sticky; top: 0; z-index: 30; background: var(--page);
+            border-bottom: 1px solid var(--line); padding: 10px 16px 8px; }
+  .bottombar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--card);
+               border-top: 1px solid var(--line); padding: 10px 16px; }
+  .inner { max-width: 1140px; margin: 0 auto; }
+  .page { max-width: 1140px; margin: 0 auto; padding: 16px 16px 110px; }
+
+  .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 8px; }
+  h2.app-title { margin: 0; font-size: 22px; font-weight: 600; color: var(--accent-dark); }
+  .title-row p { margin: 0; }
+  h3.step-title { margin: 4px 0 4px; font-weight: 600; }
+  p.step-help { color: var(--muted); margin-bottom: 16px; font-size: 16px; }
+
+  .stepper { display: flex; flex-wrap: wrap; gap: 6px; }
+  .step { flex: 1 1 130px; display: flex; align-items: center; gap: 8px; padding: 8px 12px;
           background: var(--card); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
   .step:hover { border-color: var(--accent); }
   .step .number { display: inline-block; width: 24px; height: 24px; line-height: 24px;
@@ -61,6 +73,8 @@ style <- "
   .step.done .number { background: var(--good); color: var(--field); }
   .step.current { border-color: var(--accent); background: var(--accent); color: var(--field); font-weight: 600; }
   .step.current .number { background: var(--field); color: var(--accent); }
+  .topbar .alert { margin: 8px 0 0; padding: 8px 12px; }
+  .topbar .muted { margin: 4px 0 0; }
 
   /* Buttons */
   .btn { border-radius: 6px; }
@@ -95,6 +109,8 @@ style <- "
   .progress-bar { background-color: var(--accent); }
   .table > thead > tr > th { border-bottom: 2px solid var(--line); }
   .table > tbody > tr > td, .table > tbody > tr > th { border-top: 1px solid var(--line); }
+  /* Long texts (such as the reasons of the AI) wrap and are never cut off */
+  table.dataTable tbody td { white-space: normal; word-break: break-word; vertical-align: top; }
   table.dataTable thead th, table.dataTable.no-footer { border-bottom-color: var(--line) !important; }
   table.dataTable tbody tr, table.dataTable tbody td { background: transparent !important; box-shadow: none !important; }
   table.dataTable tbody tr:nth-child(odd) { background: var(--tint) !important; }
@@ -104,6 +120,11 @@ style <- "
     background: var(--accent); border-color: var(--accent); color: var(--field); }
   .modal-content, .shiny-notification { background: var(--card); color: var(--text); }
   .modal-header, .modal-footer { border-color: var(--line); }
+  .nav-tabs { border-color: var(--line); margin-bottom: 12px; }
+  .nav-tabs > li > a { color: var(--muted); }
+  .nav-tabs > li.active > a, .nav-tabs > li.active > a:hover, .nav-tabs > li.active > a:focus {
+    background: var(--card); border-color: var(--line); border-bottom-color: var(--card);
+    color: var(--accent-dark); font-weight: 600; }
 
   .box { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px;
          margin-bottom: 16px; overflow-x: auto; }
@@ -113,6 +134,17 @@ style <- "
   .columns > .wide { flex: 3 1 480px; min-width: 0; }
   .columns > .narrow { flex: 1 1 260px; min-width: 0; }
   .columns > .half { flex: 1 1 360px; min-width: 0; }
+
+  /* The choice of AI */
+  .engine-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+                 gap: 12px; margin-bottom: 16px; }
+  .engine-card { text-align: left; padding: 16px; background: var(--card); color: var(--text);
+                 border: 2px solid var(--line); border-radius: 10px; }
+  .engine-card:hover { border-color: var(--accent); }
+  .engine-card.selected { border-color: var(--accent); background: var(--tint); }
+  .engine-card .engine-name { font-size: 17px; font-weight: 600; color: var(--accent-dark); }
+  .engine-card .engine-fun { color: var(--muted); font-family: monospace; font-size: 13px; }
+  .choice-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 
   .tiles { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
   .tile { flex: 1 1 180px; background: var(--card); border: 1px solid var(--line);
@@ -133,8 +165,8 @@ style <- "
                         background: transparent; text-align: left; }
   .folder-list button:hover, .folder-list button:focus { background: var(--tint); }
 
-  .step-footer { display: flex; justify-content: space-between; align-items: center;
-                 flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+  .footer-row { display: flex; justify-content: space-between; align-items: center;
+                flex-wrap: wrap; gap: 12px; }
   .hint { color: var(--muted); }
   .muted { color: var(--muted); font-size: 13px; }
   .alert .progress { height: 10px; margin: 8px 0 0; }
@@ -144,6 +176,10 @@ script <- "
   function goStep(id) {
     Shiny.setInputValue('goto', id, {priority: 'event'});
     window.scrollTo(0, 0);
+  }
+  // Send a choice (such as the AI) to the server
+  function send(id, value) {
+    Shiny.setInputValue(id, value, {priority: 'event'});
   }
   // Outputs in a closed section are not drawn. Tell Shiny when one is opened.
   document.addEventListener('toggle', function(e) {
@@ -181,8 +217,7 @@ step_page <- function(id, help, ...) {
     id,
     shiny::h3(class = "step-title", paste0(match(id, names(steps)), ". ", steps[[id]])),
     shiny::p(class = "step-help", help),
-    ...,
-    shiny::uiOutput(paste0("footer_", id))
+    ...
   )
 }
 
@@ -192,13 +227,16 @@ show_unless <- function(flag, ...) shiny::conditionalPanel(paste0("!output.", fl
 
 # What to do first, with a button to that step
 first_do <- function(text, id) {
-  box(shiny::p(text), go_button(id, paste("Go to", steps[[id]]), "btn-default"))
+  box(shiny::p(text), go_button(id, paste("Go to:", steps[[id]]), "btn-default"))
 }
 
 percent <- function(x) ifelse(is.na(x), "-", paste0(round(100 * x), "%"))
 
 # For tables that show the settings of prompts
 or_standard <- function(label) ifelse(nzchar(label), label, "default")
+
+# A price in words, or "unknown" when the model has no known price
+price_text <- function(price) if (is.na(price)) "unknown" else app$.format_price(price)
 
 # The table from .comparison_table() with names that explain themselves
 show_comparison <- function(table) {
@@ -244,26 +282,41 @@ ui <- shiny::fluidPage(
     shiny::tags$style(shiny::HTML(style)),
     shiny::tags$script(shiny::HTML(script))
   ),
+
+  # Always visible: where you are, and what the AI is doing
+  shiny::div(
+    class = "topbar",
+    shiny::div(
+      class = "inner",
+      shiny::div(
+        class = "title-row",
+        shiny::h2(class = "app-title", "AIscreenR screening"),
+        shiny::uiOutput("project_bar")
+      ),
+      shiny::uiOutput("stepper"),
+      shiny::uiOutput("status")
+    )
+  ),
+
   shiny::div(
     class = "page",
-    shiny::h2(class = "app-title", "AIscreenR screening"),
-    shiny::uiOutput("project_bar"),
-    shiny::uiOutput("stepper"),
-
-    # The same API key is used by every step that sends requests
-    if (!has_r_key) {
-      shiny::conditionalPanel(
-        "input.tabs != 'data' && input.tabs != 'testset'",
-        box(shiny::passwordInput(
-          "api_key", "OpenAI API key (needed for screening, never saved in the project)",
-          width = "100%"
-        ))
-      )
-    },
-    shiny::uiOutput("status"),
-
     shiny::tabsetPanel(
       id = "tabs", type = "hidden",
+
+      #.........................................
+      # 1. Choose AI ----
+      #.........................................
+
+      step_page(
+        "ai",
+        "Pick the AI that will screen your records. Then choose which API key to use.",
+        shiny::uiOutput("engine_cards"),
+        shiny::uiOutput("key_panel")
+      ),
+
+      #.........................................
+      # 2. Your records ----
+      #.........................................
 
       step_page(
         "data",
@@ -305,9 +358,13 @@ ui <- shiny::fluidPage(
         show_if("has_records", section("Show the records", DT::DTOutput("preview")))
       ),
 
+      #.........................................
+      # 3. Test set ----
+      #.........................................
+
       step_page(
         "testset",
-        "Pick a small random sample. All prompts are tested on these same records.",
+        "Pick a small random sample of your records. Every prompt is tested on these same records.",
         show_unless("has_project", first_do("Open or create a project first.", "data")),
         show_if(
           "has_project",
@@ -321,7 +378,7 @@ ui <- shiny::fluidPage(
               ),
               shiny::numericInput("test_included", "How many of them you included", 50, min = 1, step = 1),
               shiny::checkboxInput("reviewed_only", "Prefer records with both reviewers' decisions", TRUE),
-              shiny::actionButton("draw_test", "Draw test set", class = "btn-primary btn-block")
+              shiny::actionButton("draw_test", "Pick the test records", class = "btn-primary btn-block")
             )),
             shiny::div(
               class = "wide",
@@ -333,35 +390,49 @@ ui <- shiny::fluidPage(
         )
       ),
 
+      #.........................................
+      # 4. Try prompts: write, test, compare and choose ----
+      #.........................................
       step_page(
         "prompts",
-        "Write a prompt and test it. Improve it and test again as often as you like.",
-        show_unless("has_test", first_do("Draw a test set first.", "testset")),
+        paste(
+          "Write a prompt and press \"Test this prompt\". Improve it and test again as often as you like.",
+          "When you are happy with one, press \"Use this prompt\"."
+        ),
+        show_unless("has_test", first_do("Pick the test records first.", "testset")),
         show_if(
           "has_test",
           shiny::div(
             class = "columns",
-            shiny::div(class = "wide", box(
+
+            # What you do: write a prompt and test it
+            shiny::div(class = "half", box(
+              title = "1. Write and test a prompt",
               shiny::textAreaInput(
-                "prompt", "Your prompt", width = "100%", rows = 14,
+                "prompt", NULL, width = "100%", rows = 8,
                 placeholder = "Describe the review and the criteria a study must meet."
               ),
-              shiny::fileInput("prompt_file", "Or load it from a Word file", accept = ".docx")
-            )),
-            shiny::div(class = "narrow", box(
-              shiny::selectInput("model", "Model", app$.screening_models(), selected = "gpt-6-luna"),
+              shiny::selectizeInput(
+                "model", "Model", app$.screening_models("gpt"),
+                selected = engines$gpt$default_model
+              ),
+              shiny::uiOutput("prompt_cost"),
+              shiny::actionButton("test_prompt", "Test this prompt", class = "btn-primary btn-lg btn-block"),
               section(
-                "Advanced",
+                "More settings",
+                shiny::fileInput("prompt_file", "Load the prompt from a Word file", accept = ".docx"),
+                show_if(
+                  "engine_reasoning",
+                  shiny::selectInput(
+                    "reasoning_effort", "Reasoning effort (higher costs more)", c("low", "medium", "high"),
+                    selected = app$.screening_defaults$reasoning_effort, selectize = FALSE
+                  )
+                ),
                 shiny::numericInput("reps", "Repetitions per record (1 to 10)", 1, min = 1, max = 10, step = 1),
                 shiny::p(class = "muted", paste(
                   "With more than 1, a record is included if any repetition includes it.",
                   "The cost grows with the number."
                 )),
-                shiny::selectInput(
-                  "reasoning_effort", "Reasoning effort", c("low", "medium", "high"),
-                  selected = app$.screening_defaults$reasoning_effort, selectize = FALSE
-                ),
-                shiny::p(class = "muted", "Higher effort costs more."),
                 shiny::checkboxInput(
                   "overinclusive", "Let the model answer uncertain (counts as include)",
                   app$.screening_defaults$overinclusive
@@ -370,101 +441,118 @@ ui <- shiny::fluidPage(
                   "confidence", "Ask how confident the model is (0 to 100)",
                   app$.screening_defaults$confidence
                 )
+              )
+            )),
+
+            # What you see: how the prompt did, and the one choice to make
+            shiny::div(class = "half", box(
+              title = "2. See how it did",
+              show_unless(
+                "has_runs",
+                shiny::p(class = "hint", "Test a prompt, and you will see how well it agrees with you here.")
               ),
-              shiny::uiOutput("prompt_cost"),
-              shiny::actionButton("test_prompt", "Test this prompt", class = "btn-primary btn-lg btn-block")
+              show_if(
+                "has_runs",
+                shiny::selectInput("run", "Prompt", character(0)),
+                shiny::uiOutput("compare_overview"),
+                show_if(
+                  "has_results",
+                  shiny::actionButton("choose_run", "Use this prompt", class = "btn-success btn-lg btn-block")
+                )
+              )
             ))
           ),
+
+          # Everything else is out of the way until it is needed
           show_if(
             "has_runs",
-            box(
-              title = "Prompts you have tried",
+            section(
+              "All prompts side by side",
               shiny::tableOutput("run_list"),
-              show_if("has_unfinished", shiny::actionButton("screen_test", "Retry the unfinished records"))
+              show_if("has_unfinished", shiny::actionButton("screen_test", "Retry the unfinished records")),
+              show_if(
+                "has_results",
+                shiny::tableOutput("comparison"),
+                shiny::p(class = "muted", paste(
+                  "Recall: share of your included studies that the AI also includes.",
+                  "Specificity: share of your excluded studies that the AI also excludes.",
+                  "Missed: you included, the AI excluded. Extra: the opposite."
+                ))
+              )
+            ),
+            show_if(
+              "has_results",
+              section(
+                "Where the AI disagrees with you",
+                DT::DTOutput("test_disagreements"),
+                shiny::p(shiny::actionButton("get_reasons", "Ask the AI why (costs a little)")),
+                shiny::uiOutput("test_report")
+              )
+            ),
+            section(
+              "More options",
+              shiny::h4("The prompt"),
+              shiny::uiOutput("run_detail"),
+              shiny::actionButton("delete_run", "Delete this prompt"),
+              shiny::h4("Agreement between each pair (kappa)"),
+              shiny::uiOutput("kappa_detail"),
+              shiny::uiOutput("analysis_box"),
+              shiny::h4("Check the chosen prompt on new records"),
+              shiny::p(
+                "The best prompt tends to look too good on the records it was tuned on.",
+                "This screens records that are not in the test set. First press \"Use this prompt\"."
+              ),
+              shiny::actionButton("run_check", "Screen a fresh sample"),
+              shiny::tableOutput("check_table")
             )
           )
         )
       ),
 
-      step_page(
-        "compare",
-        "See how well each prompt agrees with you, and choose the one to use.",
-        show_unless("has_results", first_do("Test a prompt first.", "prompts")),
-        show_if(
-          "has_results",
-          box(shiny::selectInput("run", "Prompt to look at", character(0))),
-          shiny::uiOutput("compare_overview"),
-          shiny::p(shiny::actionButton("choose_run", "Use this prompt", class = "btn-success btn-lg")),
-          box(
-            title = "All prompts side by side",
-            shiny::tableOutput("comparison"),
-            shiny::p(class = "muted", paste(
-              "Recall: share of your included studies that the AI also includes.",
-              "Specificity: share of your excluded studies that the AI also excludes.",
-              "Missed: you included, the AI excluded. Extra: the opposite."
-            )),
-            shiny::uiOutput("analysis_box")
-          ),
-          section(
-            "Disagreements for this prompt",
-            DT::DTOutput("test_disagreements"),
-            shiny::p(shiny::actionButton("get_reasons", "Ask the AI why (costs a little)")),
-            shiny::uiOutput("test_report")
-          ),
-          section("Agreement between each pair (kappa)", shiny::uiOutput("kappa_detail")),
-          section(
-            "Read the prompt, or delete it",
-            shiny::uiOutput("run_detail"),
-            shiny::actionButton("delete_run", "Delete this prompt")
-          ),
-          section(
-            "Check the chosen prompt on new records (optional)",
-            shiny::p(
-              "The best prompt tends to look too good on the records it was tuned on.",
-              "This screens records that are not in the test set."
-            ),
-            shiny::actionButton("run_check", "Screen a fresh sample"),
-            shiny::tableOutput("check_table")
-          )
-        )
-      ),
-
-      step_page(
-        "full",
-        "Screen every record with the prompt you chose, including those in the test set.",
-        show_unless("has_chosen", first_do("Choose a prompt first.", "compare")),
-        show_if(
-          "has_chosen",
-          shiny::uiOutput("full_info"),
-          shiny::p(shiny::actionButton("start_full", "Screen all records", class = "btn-primary btn-lg")),
-          show_if("has_full", shiny::actionLink("delete_full", "Delete the full screening"))
-        )
-      ),
+      #.........................................
+      # 5. Screen everything and see the results on one page ----
+      #.........................................
 
       step_page(
         "results",
-        "See what the AI found and download the results.",
-        show_unless("has_full", first_do("Screen all records first.", "full")),
-        shiny::uiOutput("results_info"),
+        "Screen every record with the prompt you chose. When it is done, see the results and download them.",
+        show_unless("has_chosen", first_do("Choose a prompt first.", "prompts")),
+        show_if(
+          "has_chosen",
+          shiny::uiOutput("full_info"),
+          shiny::p(
+            shiny::actionButton("start_full", "Screen all records", class = "btn-primary btn-lg"),
+            " ",
+            show_if("has_full", shiny::actionLink("delete_full", "Delete the full screening"))
+          )
+        ),
         show_if("has_project", shiny::uiOutput("export_panel")),
         show_if(
           "has_full",
+          shiny::uiOutput("results_info"),
           box(
-            title = "Compared with your decisions",
-            shiny::tableOutput("full_performance"),
-            shiny::uiOutput("full_analysis_box")
-          ),
-          section(
-            "Disagreements",
-            DT::DTOutput("full_disagreements"),
-            shiny::p(shiny::actionButton("get_reasons_full", "Ask the AI why (costs a little)")),
-            shiny::uiOutput("full_report")
-          ),
-          section("Agreement between each pair (kappa)", shiny::uiOutput("full_kappa_detail"))
+            shiny::tabsetPanel(
+              shiny::tabPanel(
+                "Compared with your decisions",
+                shiny::tableOutput("full_performance"),
+                shiny::uiOutput("full_analysis_box")
+              ),
+              shiny::tabPanel(
+                "Disagreements",
+                DT::DTOutput("full_disagreements"),
+                shiny::p(shiny::actionButton("get_reasons_full", "Ask the AI why (costs a little)")),
+                shiny::uiOutput("full_report")
+              ),
+              shiny::tabPanel("Agreement (kappa)", shiny::uiOutput("full_kappa_detail"))
+            )
+          )
         )
       )
     )
-  )
+  ),
+
+  # Always visible: Back and Continue
+  shiny::div(class = "bottombar", shiny::div(class = "inner", shiny::uiOutput("footer")))
 )
 
 #.........................................
@@ -518,6 +606,148 @@ server <- function(input, output, session) {
   })
 
   #.........................................
+  # 1. Choose AI and API key ----
+  #.........................................
+
+  # The AI chosen in this window, and where its API key comes from: "env" (the key
+  # saved on this computer), "new" (typed in) or "none" (the AI needs no key).
+  # Keys are only kept while the window is open and are never saved in the project.
+  chosen_engine <- shiny::reactiveVal(NULL)
+  key_mode <- shiny::reactiveVal(NULL)
+
+  needs_key <- function(engine) engines[[engine]]$needs_key
+
+  # The key saved on this computer for the chosen AI ("" if there is none)
+  env_key <- shiny::reactive({
+    shiny::req(chosen_engine())
+    app$.engine_env_key(chosen_engine())
+  })
+
+  # The API key to use for an AI. For the AI chosen in step 1 it is what was chosen
+  # there (and "" if nothing was chosen yet, or if a new key was asked for but not
+  # typed). Prompts of any other AI use the key saved on this computer.
+  key_for <- function(engine) {
+    if (!needs_key(engine)) return("")
+    if (identical(chosen_engine(), engine)) {
+      return(switch(
+        or_default(key_mode(), "unset"),
+        new = or_default(input$api_key, ""),
+        env = app$.engine_env_key(engine),
+        ""
+      ))
+    }
+    app$.engine_env_key(engine)
+  }
+
+  ai_ready <- shiny::reactive({
+    engine <- chosen_engine()
+    if (is.null(engine)) return(FALSE)
+    if (!needs_key(engine)) return(TRUE)
+    (identical(key_mode(), "env") && nzchar(env_key())) ||
+      (identical(key_mode(), "new") && isTRUE(nzchar(trimws(input$api_key))))
+  })
+
+  # Only some AIs have a reasoning effort
+  has_reasoning <- shiny::reactive(
+    !is.null(chosen_engine()) && isTRUE(engines[[chosen_engine()]]$reasoning)
+  )
+  output$engine_reasoning <- shiny::reactive(has_reasoning())
+  shiny::outputOptions(output, "engine_reasoning", suspendWhenHidden = FALSE)
+
+  output$engine_cards <- shiny::renderUI({
+    shiny::div(class = "engine-grid", lapply(names(engines), function(id) {
+      shiny::tags$button(
+        type = "button",
+        class = paste("engine-card", if (identical(chosen_engine(), id)) "selected"),
+        onclick = sprintf("send('pick_engine', '%s')", id),
+        shiny::div(class = "engine-name", engines[[id]]$label),
+        shiny::div(class = "engine-fun", paste0(engines[[id]]$fun, "()"))
+      )
+    }))
+  })
+
+  shiny::observeEvent(input$pick_engine, {
+    engine <- input$pick_engine
+    shiny::req(engine %in% names(engines))
+    if (ai_running()) return(notify("Wait until the screening is finished to change the AI."))
+
+    chosen_engine(engine)
+    key_mode(
+      if (!needs_key(engine)) {
+        "none"
+      } else if (nzchar(app$.engine_env_key(engine))) {
+        NULL # The user chooses
+      } else {
+        "new"
+      }
+    )
+
+    # The models of this AI. Ollama has no list: its models are installed on the computer.
+    models <- app$.screening_models(engine)
+    shiny::updateSelectizeInput(
+      session, "model", choices = models, selected = engines[[engine]]$default_model,
+      options = list(create = length(models) == 0)
+    )
+  })
+
+  shiny::observeEvent(input$pick_key_mode, {
+    shiny::req(input$pick_key_mode %in% c("env", "new"), chosen_engine())
+    key_mode(input$pick_key_mode)
+  })
+
+  output$key_panel <- shiny::renderUI({
+    engine <- chosen_engine()
+    shiny::req(engine)
+    info <- engines[[engine]]
+
+    if (!info$needs_key) {
+      return(box(
+        title = "No API key needed",
+        shiny::p(paste0(
+          info$label, " runs on your computer. Make sure Ollama is running before you screen."
+        ))
+      ))
+    }
+
+    choice <- function(mode, label) {
+      shiny::tags$button(
+        type = "button",
+        class = paste("btn btn-lg", if (identical(key_mode(), mode)) "btn-primary" else "btn-default"),
+        onclick = sprintf("send('pick_key_mode', '%s')", mode),
+        label
+      )
+    }
+
+    saved <- env_key()
+    box(
+      title = paste("API key for", info$label),
+      if (nzchar(saved)) {
+        shiny::tagList(
+          shiny::p(
+            "A key is already saved on this computer (",
+            shiny::code(info$env_var), "). Which key do you want to use?"
+          ),
+          shiny::div(
+            class = "choice-row",
+            choice("env", paste0("Use the saved key (ends in ", substring(saved, max(1, nchar(saved) - 3)), ")")),
+            choice("new", "Type a new key")
+          )
+        )
+      } else {
+        shiny::p("No key is saved on this computer (", shiny::code(info$env_var), "). Type your key below.")
+      },
+      if (identical(key_mode(), "new")) {
+        shiny::tagList(
+          shiny::passwordInput("api_key", "API key", width = "100%"),
+          shiny::p(class = "muted", "The key is only used while this window is open. It is never saved.")
+        )
+      } else if (identical(key_mode(), "env")) {
+        shiny::p(class = "muted", "The saved key is used. It is never copied into the project file.")
+      }
+    )
+  })
+
+  #.........................................
   # Steps ----
   #.........................................
 
@@ -544,13 +774,10 @@ server <- function(input, output, session) {
 
   done <- shiny::reactive({
     s <- state()
-    c(
-      data = s$project, testset = s$test, prompts = s$results, compare = s$chosen,
-      full = s$full_done, results = FALSE
-    )
+    c(ai = ai_ready(), data = s$project, testset = s$test, prompts = s$chosen, results = FALSE)
   })
 
-  current <- shiny::reactiveVal("data")
+  current <- shiny::reactiveVal("ai")
 
   show_step <- function(id) {
     current(id)
@@ -595,34 +822,32 @@ server <- function(input, output, session) {
     })
   }
 
-  # Back and Continue buttons below each step
-  lapply(names(steps), function(id) {
+  # The Back and Continue buttons, always visible at the bottom of the window
+  footer_hints <- c(
+    ai = "Choose an AI and its API key to continue.",
+    data = "Open or create a project to continue.",
+    testset = "Pick the test records to continue.",
+    prompts = "Test a prompt and press \"Use this prompt\" to continue.",
+    results = ""
+  )
+  output$footer <- shiny::renderUI({
+    id <- current()
     i <- match(id, names(steps))
-    hints <- c(
-      data = "Open or create a project to continue.",
-      testset = "Draw a test set to continue.",
-      prompts = "Test a prompt to continue.",
-      compare = "Choose a prompt to continue.",
-      full = "Screen all records to continue.",
-      results = ""
+    shiny::div(
+      class = "footer-row",
+      if (i > 1) go_button(names(steps)[i - 1], "\u2190 Back", "btn-default") else shiny::span(),
+      if (id == "results") {
+        shiny::span()
+      } else if (done()[[id]]) {
+        go_button(names(steps)[i + 1], paste0("Continue: ", steps[[i + 1]], " \u2192"))
+      } else {
+        shiny::span(class = "hint", footer_hints[[id]])
+      }
     )
-    output[[paste0("footer_", id)]] <- shiny::renderUI({
-      shiny::div(
-        class = "step-footer",
-        if (i > 1) go_button(names(steps)[i - 1], "\u2190 Back", "btn-default") else shiny::span(),
-        if (id == "results") {
-          shiny::span()
-        } else if (done()[[id]]) {
-          go_button(names(steps)[i + 1], paste0("Continue: ", steps[[i + 1]], " \u2192"))
-        } else {
-          shiny::span(class = "hint", hints[[id]])
-        }
-      )
-    })
   })
 
   #.........................................
-  # 1. Data ----
+  # 2. Your records ----
   #.........................................
 
   uploads <- shiny::reactiveVal(list()) # Files that are read, but not yet saved
@@ -931,7 +1156,7 @@ server <- function(input, output, session) {
   })
 
   #.........................................
-  # 2. Test set ----
+  # 3. Test set ----
   #.........................................
 
   shiny::observeEvent(input$test_size, {
@@ -959,7 +1184,7 @@ server <- function(input, output, session) {
   output$test_info <- shiny::renderUI({
     p <- project()
     shiny::req(p)
-    if (length(p$test_ids) == 0) return(box(shiny::p("No test set yet. Choose the size and click Draw test set.")))
+    if (length(p$test_ids) == 0) return(box(shiny::p("No test set yet. Choose the size and click Pick the test records.")))
 
     test <- p$records[p$test_ids, ]
     included <- sum(test$human == 1)
@@ -1015,8 +1240,8 @@ server <- function(input, output, session) {
   ai_queue <- list()   # Tasks with records that are not sent yet
   ai_tasks <- list()   # All tasks of this run
   ai_stop <- FALSE
-  ai_key <- NULL
-  waiting <- NULL      # Tasks that wait for the cost to be accepted
+  ai_keys <- list()    # The API key of each AI used in this run
+  waiting <- NULL     # Tasks that wait for the cost to be accepted
 
   start_next_chunk <- function() {
     t <- ai_queue[[1]]
@@ -1031,8 +1256,8 @@ server <- function(input, output, session) {
       task = t,
       future = app$.start_chunk(
         p$records[ids, c("studyid", "title", "abstract")], run$prompt, run$model,
-        task_reps(p, t), t$rpm, reasons, ai_key,
-        run$reasoning_effort, run$overinclusive, run$confidence
+        task_reps(p, t), t$rpm, reasons, ai_keys[[run$engine]],
+        run$reasoning_effort, run$overinclusive, run$confidence, engine = run$engine
       )
     )
   }
@@ -1041,7 +1266,7 @@ server <- function(input, output, session) {
     ai_job <<- NULL
     ai_queue <<- list()
     ai_tasks <<- list()
-    ai_key <<- NULL # Forget the API key
+    ai_keys <<- list() # Forget the API keys
     ai_message(text)
     ai_running(FALSE)
     # Also print the total price in the R console
@@ -1060,7 +1285,8 @@ server <- function(input, output, session) {
       return()
     }
 
-    cost <- sum(vapply(tasks, function(t) task_cost(p, t), numeric(1)))
+    # The price of some models (e.g. in Ollama) is not known, and is left out
+    cost <- sum(vapply(tasks, function(t) task_cost(p, t), numeric(1)), na.rm = TRUE)
     if (cost > 15 && !accepted) {
       waiting <<- tasks
       shiny::showModal(shiny::modalDialog(
@@ -1075,20 +1301,35 @@ server <- function(input, output, session) {
       return()
     }
 
-    api_key <- input$api_key
-    if (!isTRUE(nzchar(api_key))) api_key <- tryCatch(app$get_api_key(), error = function(e) "")
-    if (!nzchar(api_key)) {
-      ai_message("No API key found. Paste it in the API key box above.")
-      return()
+    # Each prompt is screened with the AI it was written for, so each needs its key
+    runs_used <- lapply(tasks, function(t) app$.get_run(p, t$run_id))
+    keys <- list()
+    for (engine in unique(vapply(runs_used, function(run) run$engine, character(1)))) {
+      keys[[engine]] <- key_for(engine)
+      if (needs_key(engine) && !nzchar(keys[[engine]])) {
+        ai_message(paste0(
+          "No API key found for ", engines[[engine]]$label,
+          ". Go back to step 1 (Choose AI) and choose or type a key."
+        ))
+        return()
+      }
     }
 
-    models <- vapply(tasks, function(t) app$.get_run(p, t$run_id)$model, character(1))
-    rpm <- vapply(unique(models), app$.request_rpm, numeric(1), api_key = api_key)
-    for (i in seq_along(tasks)) tasks[[i]]$rpm <- rpm[[models[i]]]
+    # Only OpenAI has a request limit that can be looked up. The other AIs use the default.
+    rpm <- list()
+    for (i in seq_along(tasks)) {
+      run <- runs_used[[i]]
+      if (run$engine == "gpt") {
+        if (is.null(rpm[[run$model]])) rpm[[run$model]] <- app$.request_rpm(run$model, keys$gpt)
+        tasks[[i]]$rpm <- rpm[[run$model]]
+      } else {
+        tasks[[i]]$rpm <- 10000
+      }
+    }
 
     ai_tasks <<- tasks
     ai_queue <<- tasks
-    ai_key <<- api_key
+    ai_keys <<- keys
     ai_stop <<- FALSE
     started <- tryCatch(start_next_chunk(), error = function(e) e)
     if (inherits(started, "error")) {
@@ -1250,7 +1491,7 @@ server <- function(input, output, session) {
     shiny::req(project())
     if (!any(app$.has_both_reviewers(project()$records))) {
       return(shiny::p(class = "muted", paste(
-        "To also use solve_or_guess(), add the two reviewers' decisions in step 1."
+        "To also use solve_or_guess(), add the two reviewers' decisions in step 2 (Your records)."
       )))
     }
     shiny::tagList(
@@ -1288,18 +1529,25 @@ server <- function(input, output, session) {
   #.........................................
 
   disagreement_table <- function(rows) {
+    # The reason is shown in full and gets the most room. The abstract is shortened.
     shown <- data.frame(
       studyid = rows$studyid,
       title = rows$title,
-      abstract = app$.screening_preview(rows)$abstract,
       you = app$.decision_label(rows$human),
       ai = app$.decision_label(rows$ai),
-      reason = rows$reason
+      reason = ifelse(nzchar(rows$reason), rows$reason, "Press \"Ask the AI why\" to see the reason."),
+      abstract = app$.screening_preview(rows, max_chars = 300)$abstract
     )
     if (any(!is.na(rows$confidence))) {
-      shown <- cbind(shown[1:5], confidence = round(rows$confidence), shown["reason"])
+      shown <- cbind(shown[1:4], confidence = round(rows$confidence), shown[5:6])
     }
-    DT::datatable(shown, rownames = FALSE, selection = "none")
+    DT::datatable(
+      shown, rownames = FALSE, selection = "none",
+      options = list(
+        autoWidth = FALSE, pageLength = 10,
+        columnDefs = list(list(width = "45%", targets = match("reason", names(shown)) - 1))
+      )
+    )
   }
 
   report_section <- function(rows, tab) {
@@ -1333,7 +1581,7 @@ server <- function(input, output, session) {
   }
 
   #.........................................
-  # 3. Test prompts ----
+  # 4. Try prompts ----
   #.........................................
 
   shiny::observeEvent(input$prompt_file, {
@@ -1348,11 +1596,19 @@ server <- function(input, output, session) {
   # The prompt and the settings in the fields
   prompt_fields <- function() {
     default <- app$.screening_defaults
+    engine <- chosen_engine()
+    # Only some AIs have a reasoning effort. The others always get the default.
+    reasoning <- if (!is.null(engine) && isTRUE(engines[[engine]]$reasoning)) {
+      or_default(input$reasoning_effort, default$reasoning_effort)
+    } else {
+      default$reasoning_effort
+    }
     list(
       prompt = input$prompt, model = input$model, reps = input$reps,
-      reasoning_effort = or_default(input$reasoning_effort, default$reasoning_effort),
+      reasoning_effort = reasoning,
       overinclusive = or_default(input$overinclusive, default$overinclusive),
-      confidence = or_default(input$confidence, default$confidence)
+      confidence = or_default(input$confidence, default$confidence),
+      engine = engine
     )
   }
 
@@ -1363,7 +1619,8 @@ server <- function(input, output, session) {
   # One click saves the prompt and screens the test set with it
   shiny::observeEvent(input$test_prompt, {
     p <- project()
-    if (is.null(p) || length(p$test_ids) == 0) return(notify("Draw a test set first."))
+    if (is.null(p) || length(p$test_ids) == 0) return(notify("Pick the test records first (step 3)."))
+    if (is.null(chosen_engine())) return(notify("Choose the AI first (step 1)."))
     shiny::req(!ai_running())
 
     id <- if (isTRUE(nzchar(trimws(input$prompt)))) same_run(p) else integer(0)
@@ -1396,8 +1653,10 @@ server <- function(input, output, session) {
     }, error = function(e) NULL)
     shiny::req(!is.null(cost))
 
-    if (cost == 0) {
-      shiny::p("Already tested. See step 4.")
+    if (is.na(cost)) {
+      shiny::p(class = "muted", "The price of this model is not known.")
+    } else if (cost == 0) {
+      shiny::p("Already tested. See the results on the right.")
     } else {
       shiny::p(shiny::strong(paste0(
         "About ", app$.format_price(cost), " for ", length(p$test_ids), " records."
@@ -1427,7 +1686,7 @@ server <- function(input, output, session) {
   })
 
   #.........................................
-  # 4. Compare and choose ----
+  # 4. Try prompts: compare and choose ----
   #.........................................
 
   # Keep the list of prompts in the selector up to date. A new prompt is selected.
@@ -1563,7 +1822,7 @@ server <- function(input, output, session) {
     id <- selected_run()
     shiny::req(id, !ai_running())
     if (change_project(function(p) app$.choose_run(p, id))) {
-      notify(paste0("Prompt ", id, " is chosen. Continue below."), "message")
+      notify(paste0("Prompt ", id, " is chosen. Press Continue to screen all records."), "message")
     }
   })
 
@@ -1597,7 +1856,7 @@ server <- function(input, output, session) {
   output$report_docx_lab <- report_download(lab_selection, "docx")
 
   #.........................................
-  # 5. Screen all ----
+  # 5. Screen everything ----
   #.........................................
 
   output$full_info <- shiny::renderUI({
@@ -1611,7 +1870,7 @@ server <- function(input, output, session) {
     cost <- if (length(missing) == 0) {
       "$0"
     } else {
-      app$.format_price(app$.approximate_cost(p, run$run_id, missing))
+      price_text(app$.approximate_cost(p, run$run_id, missing))
     }
 
     shiny::tagList(
@@ -1627,7 +1886,7 @@ server <- function(input, output, session) {
           if (nzchar(app$.settings_label(run))) paste0(", ", app$.settings_label(run))
         )),
         shiny::div(class = "well", run$prompt),
-        go_button("compare", "Change prompt", "btn-default btn-sm")
+        go_button("prompts", "Change prompt", "btn-default btn-sm")
       ),
       if (without_abstract > 0) {
         warning_box(paste("Records without an abstract, which are not screened:", without_abstract))
@@ -1650,7 +1909,7 @@ server <- function(input, output, session) {
   })
 
   #.........................................
-  # 6. Results ----
+  # 5. Results ----
   #.........................................
 
   # The full screening, once it has answers
@@ -1699,7 +1958,7 @@ server <- function(input, output, session) {
           class = "btn-primary"
         )
       },
-      shiny::downloadButton("download_xlsx", "Excel: everything"),
+      shiny::downloadButton("download_xlsx", "Excel: full screening and test set (2 sheets)"),
       if (without_abstract > 0) {
         shiny::downloadButton(
           "download_no_abstract", paste0("RIS: records without an abstract (", without_abstract, ")")

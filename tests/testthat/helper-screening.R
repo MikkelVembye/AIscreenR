@@ -63,3 +63,9 @@ skip_if_no_excel <- function() {
 
 # The visible text of a piece of HTML, with single spaces
 page_text <- function(html) trimws(gsub("[[:space:]]+", " ", gsub("<[^>]+>", " ", html)))
+
+# Does what step 1 of the app does: picks an AI and the key saved on the computer
+choose_ai <- function(session, engine = "gpt") {
+  session$setInputs(pick_engine = engine)
+  session$setInputs(pick_key_mode = "env")
+}

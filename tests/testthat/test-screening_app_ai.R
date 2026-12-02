@@ -110,8 +110,9 @@ test_that("the settings chosen in the app are saved and sent", {
   }, .env = environment())
 
   shiny::testServer(app_dir(), {
+    choose_ai(session)
     session$setInputs(
-      api_key = "dummy", prompt = "Another", model = "gpt-6-luna", reps = 1,
+      prompt = "Another", model = "gpt-6-luna", reps = 1,
       reasoning_effort = "high", overinclusive = FALSE, confidence = TRUE, test_prompt = 1
     )
     finish(session)
@@ -232,7 +233,8 @@ test_that("only a new prompt is sent when prompts are added", {
   mock <- local_mock_api(screening_handler(), .env = environment())
 
   shiny::testServer(app_dir(), {
-    session$setInputs(api_key = "dummy", screen_test = 1)
+    choose_ai(session)
+    session$setInputs(screen_test = 1)
     finish(session)
     expect_equal(mock$n, 20)
 
@@ -362,7 +364,7 @@ test_that("choose, check the fresh sample and screen everything", {
   mock <- local_mock_api(screening_handler(), .env = environment())
 
   shiny::testServer(app_dir(), {
-    session$setInputs(api_key = "dummy")
+    choose_ai(session)
     session$setInputs(screen_test = 1)
     finish(session)
     session$setInputs(choose_run = 1)
@@ -374,7 +376,8 @@ test_that("choose, check the fresh sample and screen everything", {
     expect_length(.missing_ids(project(), "check", 1), 0)
     expect_length(intersect(project()$check_ids, project()$test_ids), 0)
     expect_match(output$check_table, "Fresh sample")
-    expect_match(output$footer_compare$html, "Continue: Screen all")
+    session$setInputs(goto = "prompts")
+    expect_match(output$footer$html, "Continue: Screen everything")
 
     sent <- mock$n
     session$setInputs(start_full = 1)
@@ -384,7 +387,6 @@ test_that("choose, check the fresh sample and screen everything", {
     expect_equal(mock$n - sent, 21 * 2)
     expect_length(.missing_ids(project(), "full", 1), 0)
     expect_match(page_text(output$full_info$html), "21 records to screen 21 records screened")
-    expect_match(output$footer_full$html, "Continue: Results")
     expect_match(output$full_info$html, "not screened: 1")
     expect_match(page_text(output$results_info$html), "2 of 2 of the records you did not screen, included")
     expect_match(output$full_performance, "Recall")
@@ -435,5 +437,200 @@ test_that("deleting answers needs a confirmation", {
     expect_equal(nrow(project()$runs), 1)
     session$setInputs(confirm_delete = 2)
     expect_equal(nrow(project()$runs), 0)
+  })
+})
+
+#.........................................
+# Choice of AI ----
+#.........................................
+
+test_that("every AI has a tabscreen function and models with a known price", {
+  expect_equal(
+    names(.screening_engines), c("gpt", "claude", "gemini", "mistral", "groq", "ollama")
+  )
+  for (engine in .screening_engines) {
+    expect_true(is.function(getExportedValue("AIscreenR", engine$fun)))
+  }
+
+  expect_true(all(startsWith(.screening_models("claude"), "claude")))
+  expect_true(all(startsWith(.screening_models("gemini"), "gemini")))
+  expect_true(length(.screening_models("mistral")) > 0)
+  expect_true(length(.screening_models("groq")) > 0)
+  expect_length(.screening_models("ollama"), 0) # Any installed model can be used
+
+  # The model that each function uses when none is given has a price
+  for (engine in setdiff(names(.screening_engines), "ollama")) {
+    expect_true(.screening_engines[[engine]]$default_model %in% .screening_models(engine))
+  }
+})
+
+test_that("prompts are saved with the AI they were written for", {
+  p <- .load_screening_project(local_screening_project())
+  p <- .add_run(p, "Same prompt", "gpt-6-luna", 1)
+  p <- .add_run(p, "Same prompt", "claude-sonnet-4-6", 1, engine = "claude")
+  p <- .add_run(p, "Same prompt", "my-local-model", 1, engine = "ollama")
+
+  expect_equal(p$runs$engine, c("gpt", "claude", "ollama"))
+  expect_equal(.find_run(p, "Same prompt", "claude-sonnet-4-6", 1, engine = "claude"), 2)
+  expect_length(.find_run(p, "Same prompt", "claude-sonnet-4-6", 1, engine = "gemini"), 0)
+
+  expect_error(.add_run(p, "q", "claude-sonnet-4-6", 1, engine = "gpt"), "Unknown model")
+  expect_error(.add_run(p, "q", "gpt-6-luna", 1, engine = "claude"), "Unknown model")
+  expect_error(.add_run(p, "q", " ", 1, engine = "ollama"), "name of the model")
+  expect_error(.add_run(p, "q", "gpt-6-luna", 1, engine = "nonsense"), "Unknown AI")
+  expect_error(.add_run(p, "Same prompt", "my-local-model", 1, engine = "ollama"), "already tried")
+})
+
+test_that("a project saved before other AIs could be chosen uses OpenAI", {
+  path <- local_screening_project()
+  .update_screening_project(path, function(p) .add_run(p, "Old prompt", "gpt-6-luna", 1))
+  old <- readRDS(path)
+  old$runs$engine <- NULL
+  saveRDS(old, path)
+
+  expect_equal(.load_screening_project(path)$runs$engine, "gpt")
+})
+
+test_that("each AI is sent only the arguments its function has", {
+  args <- function(engine) {
+    .engine_arguments(engine, "m", 5, TRUE, "key", "high", FALSE, TRUE)
+  }
+
+  expect_equal(args("gpt")$reasoning_effort, "high")
+  expect_equal(args("gpt")$verbosity, "low")
+  expect_equal(args("gpt")$rpm, 5)
+  expect_equal(args("claude")$reasoning_effort, "high")
+  expect_null(args("claude")$verbosity)
+  expect_equal(args("gemini")$api_key, "key")
+  expect_null(args("mistral")$reasoning_effort)
+  expect_equal(args("mistral")$api_key, "key")
+  expect_null(args("groq")$reasoning_effort)
+  expect_null(args("ollama")$api_key)
+  expect_null(args("ollama")$rpm)
+  expect_false(args("ollama")$overinclusive)
+  expect_true(args("ollama")$confidence)
+
+  # Every argument exists in the function that gets it
+  for (engine in names(.screening_engines)) {
+    fun <- getExportedValue("AIscreenR", .screening_engines[[engine]]$fun)
+    expect_true(all(names(args(engine)) %in% names(formals(fun))), info = engine)
+  }
+})
+
+test_that("the key in the environment is found for each AI", {
+  withr::local_envvar(
+    OPENAI_API_KEY = "openai-key", ANTHROPIC_API_KEY = "claude-key", GEMINI_API_KEY = "gemini-key",
+    MISTRAL_API_KEY = "mistral-key", GROQ_API_KEY = "groq-key"
+  )
+
+  expect_equal(.engine_env_key("gpt"), "openai-key")
+  expect_equal(.engine_env_key("claude"), "claude-key")
+  expect_equal(.engine_env_key("gemini"), "gemini-key")
+  expect_equal(.engine_env_key("mistral"), "mistral-key")
+  expect_equal(.engine_env_key("groq"), "groq-key")
+  expect_equal(.engine_env_key("ollama"), "")
+})
+
+test_that("the price is unknown for a model without a price, and the tokens may be missing", {
+  p <- .load_screening_project(local_screening_project())
+  p <- .add_run(p, "Local prompt", "my-local-model", 1, engine = "ollama")
+  p <- .add_run(p, "Claude prompt", "claude-sonnet-4-6", 1, engine = "claude")
+  p$records$abstract <- "An abstract"
+
+  expect_true(is.na(.approximate_cost(p, 1, 1:3)))
+  expect_gt(.approximate_cost(p, 2, 1:3), 0)
+  expect_equal(.token_price(data.frame(model = "my-local-model", decision_binary = 1)), 0)
+})
+
+test_that("the app uses the chosen AI and the key that was chosen, and never saves the key", {
+  skip_if_no_app()
+  withr::local_envvar(ANTHROPIC_API_KEY = "saved-claude-key")
+  path <- local_ai_project(reps = 1)
+  calls <- list()
+  testthat::local_mocked_bindings(
+    .start_chunk = function(chunk, prompt, model, reps, rpm, reasons, api_key, reasoning_effort,
+                            overinclusive, confidence, engine = "gpt") {
+      calls[[length(calls) + 1]] <<- list(engine = engine, api_key = api_key, model = model, rpm = rpm)
+      answers <- list(data.frame(
+        studyid = chunk$studyid, n = 1, decision_binary = 1, decision_gpt = "1", model = model
+      ))
+      future::future(answers, globals = list(answers = answers))
+    }
+  )
+
+  shiny::testServer(app_dir(), {
+    expect_false(ai_ready())
+    expect_match(output$footer$html, "Choose an AI")
+
+    session$setInputs(pick_engine = "claude")
+    expect_equal(chosen_engine(), "claude")
+    expect_null(key_mode()) # A saved key exists, so the user is asked
+    expect_false(ai_ready())
+    expect_match(output$key_panel$html, "Use the saved key \\(ends in -key\\)")
+    expect_match(output$key_panel$html, "Type a new key")
+    expect_true(has_reasoning())
+
+    # The saved key is used
+    session$setInputs(pick_key_mode = "env")
+    expect_true(ai_ready())
+    expect_no_match(output$key_panel$html, "type=\"password\"")
+    session$setInputs(prompt = "Claude prompt", model = "claude-sonnet-4-6", reps = 1, test_prompt = 1)
+    finish(session)
+    expect_equal(project()$runs$engine, c("gpt", "claude"))
+    expect_equal(calls[[1]]$engine, "claude")
+    expect_equal(calls[[1]]$api_key, "saved-claude-key")
+    expect_equal(calls[[1]]$model, "claude-sonnet-4-6")
+    expect_equal(calls[[1]]$rpm, 10000)
+
+    # A new key is used when that is chosen
+    session$setInputs(pick_key_mode = "new")
+    expect_false(ai_ready())
+    expect_match(output$key_panel$html, "type=\"password\"")
+    session$setInputs(api_key = "typed-secret-key")
+    expect_true(ai_ready())
+    session$setInputs(prompt = "Another Claude prompt", test_prompt = 2)
+    finish(session)
+    # Every chunk of the screening is sent with the typed key
+    expect_equal(unique(vapply(calls[-(1:3)], function(x) x$api_key, "")), "typed-secret-key")
+
+    # Ollama needs no key
+    session$setInputs(pick_engine = "ollama")
+    expect_true(ai_ready())
+    expect_false(has_reasoning())
+    expect_match(output$key_panel$html, "No API key needed")
+    session$setInputs(prompt = "Local prompt", model = "llama3", reps = 1)
+    expect_match(output$prompt_cost$html, "not known")
+    n_before <- length(calls)
+    session$setInputs(test_prompt = 3)
+    finish(session)
+    local_calls <- calls[-seq_len(n_before)]
+    expect_gt(length(local_calls), 0)
+    expect_equal(unique(vapply(local_calls, function(x) x$engine, "")), "ollama")
+    expect_equal(unique(vapply(local_calls, function(x) x$api_key, "")), "")
+    expect_equal(project()$runs$model[project()$runs$engine == "ollama"], "llama3")
+  })
+
+  saved <- readBin(path, "raw", file.size(path))
+  expect_length(grepRaw("typed-secret-key", saved, fixed = TRUE), 0)
+  expect_length(grepRaw("saved-claude-key", saved, fixed = TRUE), 0)
+})
+
+test_that("a prompt cannot be tested before an AI is chosen, and a missing key is reported", {
+  skip_if_no_app()
+  withr::local_envvar(GEMINI_API_KEY = "saved-gemini-key")
+  local_ai_project(reps = 1)
+
+  shiny::testServer(app_dir(), {
+    session$setInputs(prompt = "A prompt", test_prompt = 1)
+    expect_equal(nrow(project()$runs), 1) # Nothing was added
+    expect_false(ai_running())
+
+    # A prompt of an AI whose key is not available (here: typed, but left empty)
+    session$setInputs(pick_engine = "gemini")
+    session$setInputs(pick_key_mode = "new", api_key = "")
+    expect_false(ai_ready())
+    session$setInputs(prompt = "A prompt", model = "gemini-3.1-flash-lite", reps = 1, test_prompt = 2)
+    expect_match(output$status$html, "No API key found for Google \\(Gemini\\)")
+    expect_false(ai_running())
   })
 })

@@ -1,13 +1,15 @@
-#' @title Use a GPT model as second screener in a Shiny app
+#' @title Use an AI model as second screener in a Shiny app
 #'
 #' @description
 #' `r lifecycle::badge("experimental")`<br>
 #' <br>
 #' Opens a local Shiny app that follows the vignette
 #' "Using GPT API Models For Screening". The humans screen titles and abstracts
-#' \emph{before} using the app. In the app, prompts are refined on a test set,
-#' and the chosen prompt is then used to screen all records with an OpenAI GPT
-#' model.
+#' \emph{before} using the app. In the app, you first choose which `tabscreen_*()`
+#' function to use ([tabscreen_gpt()], [tabscreen_claude()], [tabscreen_gemini()],
+#' [tabscreen_mistral()], [tabscreen_groq()] or [tabscreen_ollama()]) and which
+#' API key to use. Prompts are then refined on a test set, and the chosen prompt
+#' is used to screen all records.
 #'
 #' @param project Optional path to a project file, ending in `.rds`. By default
 #'   (`NULL`), the project is created or opened inside the app. If the file
@@ -16,14 +18,20 @@
 #' @param workers Number of R processes that work at the same time during AI
 #'   screening (requests sent at once) and during the [solve_or_guess()]
 #'   analysis. Default is the number of available cores minus one. Each worker uses
-#'   memory, and more requests at once can reach the rate limit of your OpenAI
-#'   account (see [rate_limits_per_minute()]). Use a lower number if that
+#'   memory, and more requests at once can reach the rate limit of your account
+#'   (see [rate_limits_per_minute()] for OpenAI). Use a lower number if that
 #'   happens, or `1` to send one request at a time.
 #' @param ... Further arguments passed to `shiny::runApp()`.
 #'
-#' @details The steps of the app are used in this order:
+#' @details The steps of the app are used in this order. The bar with the steps and
+#' the Back and Continue buttons are always in view.
 #' \enumerate{
-#'   \item **Data**: open a saved project, or choose a folder and a name for a new
+#'   \item **Choose AI**: click the function to use. Then choose the API key: the
+#'     key saved in the environment (e.g. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+#'     `GEMINI_API_KEY`, `MISTRAL_API_KEY` or `GROQ_API_KEY`) if there is one, or a
+#'     new key that is typed in. A typed key is only used while the app is open.
+#'     [tabscreen_ollama()] needs no key.
+#'   \item **Your records**: open a saved project, or choose a folder and a name for a new
 #'     one. For a new project, load a RIS file with the records the humans excluded
 #'     and one with the records they included (the final human decision). A third file with
 #'     records no human has screened is optional. Instead of RIS files, one `.rds`
@@ -33,30 +41,35 @@
 #'     (1 = include, 0 = exclude): the decisions of each reviewer.
 #'   \item **Test set**: draw a random sample of a chosen size (e.g. 200 records)
 #'     with a chosen number of included records. See [sample_references()].
-#'   \item **Test prompts**: try one or more prompts on the test set with
-#'     [tabscreen_gpt()].
-#'   \item **Choose prompt**: compare the prompts with [screen_analyzer()] and
-#'     [solve_or_guess()], look at the disagreements, ask for the model's reasons
-#'     and choose a prompt. The chosen prompt can be checked on a fresh sample.
-#'   \item **Screen all**: screen every record with an abstract, including those
-#'     in the test set, with the chosen prompt.
-#'   \item **Results**: the full screening against the human decisions, the
-#'     disagreements, and downloads: an Excel file with everything, and RIS files
-#'     with the records the AI includes and the records without an abstract.
+#'   \item **Try prompts**: on one page, write a prompt, test it on the test set,
+#'     compare the prompts with [screen_analyzer()] and [solve_or_guess()], look at
+#'     the disagreements, ask for the model's reasons and choose a prompt. The
+#'     chosen prompt can be checked on a fresh sample.
+#'   \item **Screen everything**: screen every record with an abstract, including
+#'     those in the test set, with the chosen prompt. The results are on the same
+#'     page: the full screening against the human decisions, the disagreements, and
+#'     downloads. The Excel file has two sheets: "Full screening" (every record with
+#'     the human decisions and the AI results) and "Test set" (the same for the test
+#'     set and the fresh sample). There are also RIS files with the records the AI
+#'     includes and the records without an abstract.
 #' }
-#' Each record is asked once by default. If more repetitions are chosen, the AI
-#' includes a record when any of them includes it. Uncertain AI answers count as
-#' include. Records without an abstract are not screened. Under "Advanced", the
-#' repetitions and the `reasoning_effort`, `overinclusive` and `confidence`
-#' arguments of [tabscreen_gpt()] can be chosen for each prompt. The `verbosity`
-#' is always `"low"`.
+#' Each prompt is screened with the AI that was chosen when it was written, and
+#' this is saved in the project. Each record is asked once by default. If more
+#' repetitions are chosen, the AI includes a record when any of them includes it.
+#' Uncertain AI answers count as include. Records without an abstract are not
+#' screened. Under "More settings", the repetitions and the `overinclusive` and
+#' `confidence` arguments can be chosen for each prompt. The `reasoning_effort` can
+#' be chosen for [tabscreen_gpt()], [tabscreen_claude()] and [tabscreen_gemini()].
+#' The `verbosity` of [tabscreen_gpt()] is always `"low"`. Only [tabscreen_gpt()]
+#' has its request limit looked up. The other functions use their default.
 #'
-#' The Choose prompt and Results steps offer a [report()] of the disagreements, as
-#' HTML or Word. This needs Quarto and the package `quarto`.
+#' The Try prompts and Screen everything steps offer a [report()] of the
+#' disagreements, as HTML or Word. This needs Quarto and the package `quarto`.
 #'
 #' The total price is shown in the app and printed in the R console. It is
 #' calculated from the tokens used and the package's price list, and may differ
-#' from the `price_dollar` of [tabscreen_gpt()], which rounds each request. The
+#' from the `price_dollar` of [tabscreen_gpt()], which rounds each request. Models
+#' that are not in the price list (such as models in Ollama) have no price. The
 #' API key is not saved in the project file.
 #'
 #' The app requires the packages `shiny`, `DT`, `future` and `writexl`. Reading

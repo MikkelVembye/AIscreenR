@@ -1,10 +1,10 @@
 ---
-title: "Screening with a GPT Model in a Shiny App"
+title: "Screening with an AI Model in a Shiny App"
 format:
   html:
     toc: true
 vignette: |
-  %\VignetteIndexEntry{Screening with a GPT Model in a Shiny App}
+  %\VignetteIndexEntry{Screening with an AI Model in a Shiny App}
   %\VignetteEngine{quarto::html}
   %\VignetteEncoding{UTF-8}
 execute:
@@ -13,7 +13,7 @@ execute:
 
 `run_screening_app()` opens a local app that follows the steps of the vignette
 [Using GPT API Models For Screening](../Using-GPT-API-Models-For-Screening.html):
-test a GPT model as second screener against your own decisions, and then screen
+test an AI model (GPT, Claude, Gemini and others) as second screener against your own decisions, and then screen
 all records. You screen titles and abstracts **before** using the app, so you are
 not affected by the model's decisions.
 
@@ -63,40 +63,52 @@ You can also add:
 
 ## The steps
 
-The bar at the top shows the six steps and which are done. *Continue* at the
-bottom takes you to the next one, and you can always go back.
+The bar at the top shows the five steps and which are done. It stays in view when
+you scroll, and so do the *Back* and *Continue* buttons at the bottom.
 
-1. **Data**: open a saved project, or write a new project name, upload the RIS
-   files or the data file and click *Create project*. Then add the reviewer file,
-   if you have one.
-2. **Test set**: pick or type the size of a random sample, such as 200 records,
+1. **Choose AI**: click the function you want to use: `tabscreen_gpt()` (OpenAI),
+   `tabscreen_claude()` (Anthropic), `tabscreen_gemini()` (Google),
+   `tabscreen_mistral()`, `tabscreen_groq()` or `tabscreen_ollama()` (models on
+   your own computer). Then choose the API key. If a key is saved on your computer
+   (for example `OPENAI_API_KEY`), click *Use the saved key*. Otherwise, or if you
+   want another key, click *Type a new key*. A typed key is only used while the
+   window is open. Ollama needs no key.
+2. **Your records**: open a saved project, or write a new project name, upload the
+   RIS files or the data file and click *Create project*. Then add the reviewer
+   file, if you have one.
+3. **Test set**: pick or type the size of a random sample, such as 200 records,
    and choose how many of them were included by you. Include at least 10, preferably more.
-3. **Test prompts**: write a prompt, choose the model and click *Test this
-   prompt*. The approximate cost is shown first. Improve the prompt and test it
-   again as often as you like.
-4. **Choose prompt**:
-   - See how many of your included studies each prompt found. *Recall* and
-     *specificity* come from `screen_analyzer()`.
-     *Add solve_or_guess() results* adds the AI's solving probability and its
-     ratio to each reviewer.
-   - Open the sections below to see the disagreements (with a `report()` and the
-     model's reasons) and the prompt text.
-   - Click *Use Prompt ... for all records*.
-   - Optional: screen a fresh sample to check the chosen prompt.
-5. **Screen all**: screen **all** records with an abstract with the chosen prompt,
-   including the records in the test set.
-6. **Results**: the same measures for all records, the disagreements, and the
-   downloads: an Excel file with everything, a RIS file with the records the model
-   includes, and a RIS file with the records without an abstract.
+4. **Try prompts**: write a prompt on the left, choose the model and click *Test
+   this prompt*. The approximate cost is shown first. On the right you see how
+   many of your included studies the prompt found (*recall* and *specificity* come
+   from `screen_analyzer()`). Improve the prompt and test it again as often as you
+   like. Then click *Use this prompt*. The sections below are closed until you need
+   them:
+   - *All prompts side by side*.
+   - *Where the AI disagrees with you*: the full text of the model's reasons (click
+     *Ask the AI why*), and a `report()`.
+   - *More options*: the prompt text, deleting a prompt, the agreement between each
+     pair, *Add solve_or_guess() results* (the AI's solving probability and its
+     ratio to each reviewer), and screening a fresh sample to check the chosen prompt.
+   - *More settings* (under the prompt): load the prompt from Word, reasoning effort,
+     repetitions, uncertain answers and confidence.
+5. **Screen everything**: screen **all** records with an abstract with the chosen
+   prompt, including the records in the test set. When it is done, the results are
+   on the same page: the same measures for all records, the disagreements, and the
+   downloads. The Excel file has two sheets: *Full screening* (every record with
+   the 1/0 columns `human_code`, `human1` and `human2`, and the AI's `decision_gpt`, `decision_binary` and `final_decision_gpt_num`, model, confidence and reason) and
+   *Test set* (the same for the test set and the fresh sample, for every prompt
+   you tried, with the prompt text). There is also a RIS file with the records the
+   AI includes, and one with the records without an abstract.
 
 ## Comparing prompts
 
 - All prompts are tested on the **same records**.
-- Each record is asked **once** by default. Under *Advanced* you can ask up to 10
+- Each record is asked **once** by default. Under *More settings* you can ask up to 10
   times, and a record is then included if **any** repetition includes it. This
   costs more. To compare other cutoffs, use `tabscreen_gpt()` and
   `screen_analyzer()` in R, as in the vignette.
-- Under *Advanced* you can also choose the *reasoning effort* of the model,
+- You can also choose the *reasoning effort* of the model (OpenAI, Claude and Gemini only),
   whether it may answer *uncertain*, and whether it should say how *confident* it
   is (0 to 100). The choices are saved with the prompt and used for all its
   screening. Higher reasoning effort costs more. The confidence does not change
@@ -124,10 +136,11 @@ bottom takes you to the next one, and you can always go back.
 - To use another prompt after the full screening has started, delete the full
   screening first.
 - The total price is shown in the app and printed in the R console. It is
-  calculated from the tokens used, so check your OpenAI account for the bill.
+  calculated from the tokens used, so check your account at the AI company for the bill.
 - Several records are screened at once. By default, the number is the available
   cores minus one. Set it with `run_screening_app(workers = 4)`.
-  Use a lower number if you reach the rate limit of your OpenAI account or the
+  Use a lower number if you reach the rate limit of your account or the
   computer runs short of memory.
 - Reports need [Quarto](https://quarto.org) and the R package `quarto`.
-- The API key is not saved in the project file.
+- The API key is not saved in the project file. Each prompt remembers which AI it was
+  written for, and the price is only shown for models with a known price (not Ollama).

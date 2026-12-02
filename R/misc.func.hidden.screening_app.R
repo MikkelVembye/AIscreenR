@@ -174,7 +174,8 @@
       check_ids = integer(0), # A fresh sample to check the chosen prompt
       runs = data.frame(      # The prompts that are tried
         run_id = integer(0), prompt = character(0), model = character(0), reps = integer(0),
-        reasoning_effort = character(0), overinclusive = logical(0), confidence = logical(0)
+        reasoning_effort = character(0), overinclusive = logical(0), confidence = logical(0),
+        engine = character(0)
       ),
       next_run_id = 1L,
       answers = .empty_answers(),
@@ -212,6 +213,8 @@
   for (setting in setdiff(names(.screening_defaults), names(project$runs))) {
     project$runs[[setting]] <- rep(.screening_defaults[[setting]], nrow(project$runs))
   }
+  # Prompts saved before other AIs could be chosen used OpenAI
+  if (!"engine" %in% names(project$runs)) project$runs$engine <- rep("gpt", nrow(project$runs))
   project$runs$verbosity <- NULL # Could be chosen before, now it is always "low"
   if (!"confidence" %in% names(project$answers)) {
     project$answers$confidence <- rep(NA_real_, nrow(project$answers))

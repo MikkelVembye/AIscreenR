@@ -216,7 +216,7 @@ test_that("the RIS export keeps the original fields of the chosen records", {
   expect_equal(back$abstract, c(excl$abstract[c(2, 5)], incl$abstract[c(1, 7)]))
 })
 
-test_that("the Excel file has everything", {
+test_that("the Excel file has two sheets: the full screening and the test set", {
   skip_if_no_excel()
   p <- .load_screening_project(local_screened_project())
   p$records$abstract[1] <- strrep("x", 40000)
@@ -226,15 +226,43 @@ test_that("the Excel file has everything", {
 
   .write_screening_xlsx(p, file)
 
-  expect_equal(readxl::excel_sheets(file), c("records", "prompts", "full_answers", "test_answers"))
-  records <- readxl::read_excel(file, "records")
-  expect_equal(nrow(records), 40)
-  expect_equal(records$ai[1:3], c(1, 0, NA))
-  expect_equal(nchar(records$abstract[1]), 32767) # Excel's limit for a cell
-  prompts <- readxl::read_excel(file, "prompts")
-  expect_true(prompts$chosen)
-  expect_equal(nrow(readxl::read_excel(file, "full_answers")), 20)
-  expect_equal(nrow(readxl::read_excel(file, "test_answers")), 400)
+  expect_equal(readxl::excel_sheets(file), c("Full screening", "Test set"))
+
+  # Records 1 and 2 have 10 repetitions each, and the other 38 records have no AI answer
+  full <- readxl::read_excel(file, "Full screening")
+  expect_equal(nrow(full), 20 + 38)
+  expect_equal(nchar(full$abstract[1]), 32767) # Excel's limit for a cell
+  expect_equal(unique(full$decision_binary[full$studyid == 1]), 1)
+  expect_true("decision_gpt" %in% names(full)) # The AI answer as the package gives it
+  expect_equal(unique(full$decision_binary[full$studyid == 2]), 0)
+  expect_equal(unique(full$final_decision_gpt_num[full$studyid == 2]), 0)
+  expect_equal(unique(full$human_code[full$studyid == 1]), 0)
+  expect_equal(unique(full$human_code[full$studyid == 29]), 1) # Included by the humans
+  expect_equal(unique(full$agrees_with_human[full$studyid == 1]), "No")
+  expect_equal(unique(full$agrees_with_human[full$studyid == 2]), "Yes")
+  expect_equal(unique(full$ai[full$studyid == 1]), "OpenAI (GPT)")
+  expect_equal(unique(full$model[full$studyid == 1]), "gpt-6-luna")
+  expect_true(all(is.na(full$decision_binary[full$studyid > 2])))
+  expect_false(any(c("human_decision", "ai_decision") %in% names(full)))
+  expect_false("prompt" %in% names(full))
+
+  # Test set: 40 records, 10 repetitions each, with the prompt
+  test <- readxl::read_excel(file, "Test set")
+  expect_equal(nrow(test), 400)
+  expect_equal(unique(test$set), "Test set")
+  expect_equal(unique(test$prompt), "Is it relevant?")
+  expect_equal(names(test)[1:5], c("studyid", "id", "source", "title", "abstract"))
+})
+
+test_that("the Excel file works before anything has been screened", {
+  skip_if_no_excel()
+  p <- .load_screening_project(local_screening_project())
+  file <- withr::local_tempfile(fileext = ".xlsx")
+
+  .write_screening_xlsx(p, file)
+
+  expect_equal(nrow(readxl::read_excel(file, "Full screening")), nrow(p$records))
+  expect_equal(nrow(readxl::read_excel(file, "Test set")), 0)
 })
 
 test_that("the Export tab downloads the files and warns about missing parts", {
@@ -250,7 +278,6 @@ test_that("the Export tab downloads the files and warns about missing parts", {
     expect_match(output$export_panel$html, "has not been run")
     expect_no_match(output$export_panel$html, "download_relevant")
     expect_match(output$export_panel$html, "without an abstract \\(1\\)")
-    expect_match(output$footer_full$html, "Screen all records to continue")
     expect_equal(nrow(read_ris_to_dataframe(output$download_no_abstract)), 1)
 
     change_project(function(p) {
@@ -262,11 +289,13 @@ test_that("the Export tab downloads the files and warns about missing parts", {
     expect_match(output$export_panel$html, "not complete. Records without an answer: 36")
     expect_match(output$export_panel$html, "records the AI includes \\(2\\)")
     expect_equal(nrow(read_ris_to_dataframe(output$download_relevant)), 2)
-    expect_equal(nrow(readxl::read_excel(output$download_xlsx, "records")), 40)
+    expect_equal(readxl::excel_sheets(output$download_xlsx), c("Full screening", "Test set"))
+    # 3 records have an AI answer (10 repetitions each), and the other 37 have none
+    expect_equal(nrow(readxl::read_excel(output$download_xlsx, "Full screening")), 30 + 37)
   })
 })
 
-test_that("the app opens at the first step that is not done", {
+test_that("the app starts with the choice of AI, then goes on step by step", {
   skip_if_no_app()
   local_screened_project()
   opened <- NULL
@@ -276,22 +305,27 @@ test_that("the app opens at the first step that is not done", {
   )
 
   shiny::testServer(app_dir(), {
-    # The project has a screened test set, but no chosen prompt
-    expect_equal(current(), "compare")
-    expect_match(output$stepper$html, "Choose prompt")
-    expect_match(output$footer_compare$html, "Choose a prompt to continue")
-    expect_match(output$footer_data$html, "Continue: Test set")
+    # The AI is chosen first, even if a project is open
+    expect_equal(current(), "ai")
+    expect_match(output$stepper$html, "Try prompts")
+    expect_match(output$footer$html, "Choose an AI and its API key to continue")
+    choose_ai(session)
+    expect_match(output$footer$html, "Continue: Your records")
 
+    # The project has a screened test set, but no chosen prompt
     session$setInputs(goto = "data")
     expect_equal(current(), "data")
+    expect_match(output$footer$html, "Continue: Test set")
     session$setInputs(goto = "nonsense")
     expect_equal(current(), "data")
 
+    session$setInputs(goto = "prompts")
+    expect_match(output$footer$html, "Use this prompt")
     session$setInputs(choose_run = 1)
-    expect_match(output$footer_compare$html, "Continue: Screen all")
+    expect_match(output$footer$html, "Continue: Screen everything")
   })
 
-  expect_equal(opened, c("compare", "data"))
+  expect_equal(opened, c("ai", "data", "prompts"))
 })
 
 test_that("a warning shows when the AI excludes every record", {

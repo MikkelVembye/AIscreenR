@@ -4,10 +4,61 @@
 # in .screening_defaults. It is screened in three possible stages: "test" (the
 # test set), "check" (a fresh sample) and "full" (all records).
 
-# OpenAI models with a known price. tabscreen_gpt() rejects gpt-4 and gpt-3.5.
-.screening_models <- function() {
-  models <- unique(grep("^gpt-", model_prizes$model, value = TRUE))
-  models[!grepl("^gpt-(4|3\\.5)", models)]
+#.........................................
+# AI choices ----
+#.........................................
+
+# The tabscreen functions the app can use. `fun` is the function, `key_fun` finds the
+# API key in the environment, `models` picks the models with a known price, and
+# `reasoning` tells whether the function has the `reasoning_effort` setting.
+.screening_engines <- list(
+  gpt = list(
+    label = "OpenAI (GPT)", fun = "tabscreen_gpt", key_fun = "get_api_key", env_var = "OPENAI_API_KEY",
+    needs_key = TRUE, default_model = "gpt-6-luna", reasoning = TRUE, models = "^gpt-"
+  ),
+  claude = list(
+    label = "Anthropic (Claude)", fun = "tabscreen_claude", key_fun = "get_api_key_anthropic",
+    env_var = "ANTHROPIC_API_KEY", needs_key = TRUE, default_model = "claude-sonnet-4-6",
+    reasoning = TRUE, models = "^claude"
+  ),
+  gemini = list(
+    label = "Google (Gemini)", fun = "tabscreen_gemini", key_fun = "get_api_key_gemini",
+    env_var = "GEMINI_API_KEY", needs_key = TRUE, default_model = "gemini-3.1-flash-lite",
+    reasoning = TRUE, models = "^gemini"
+  ),
+  mistral = list(
+    label = "Mistral", fun = "tabscreen_mistral", key_fun = "get_api_key_mistral",
+    env_var = "MISTRAL_API_KEY", needs_key = TRUE, default_model = "mistral-small-latest",
+    reasoning = FALSE, models = "^(mistral|open-mistral|magistral)"
+  ),
+  groq = list(
+    label = "Groq", fun = "tabscreen_groq", key_fun = "get_api_key_groq", env_var = "GROQ_API_KEY",
+    needs_key = TRUE, default_model = "llama-3.1-8b-instant", reasoning = FALSE,
+    models = "^(llama|openai/)"
+  ),
+  ollama = list(
+    label = "Ollama (on your computer)", fun = "tabscreen_ollama", key_fun = NULL, env_var = NULL,
+    needs_key = FALSE, default_model = "", reasoning = FALSE, models = NULL
+  )
+)
+
+# The API key in the environment, or "" if there is none
+.engine_env_key <- function(engine) {
+  key_fun <- .screening_engines[[engine]]$key_fun
+  if (is.null(key_fun)) return("")
+  key <- tryCatch(get(key_fun, envir = asNamespace("AIscreenR"))(), error = function(e) "")
+  if (is.character(key) && length(key) == 1 && !is.na(key)) key else ""
+}
+
+# The models of an AI that have a known price. tabscreen_gpt() rejects gpt-4 and
+# gpt-3.5. The models of Ollama are the ones installed on the computer, so any
+# name is allowed (character(0) means "any").
+.screening_models <- function(engine = "gpt") {
+  pattern <- .screening_engines[[engine]]$models
+  if (is.null(pattern)) return(character(0))
+  models <- unique(grep(pattern, model_prizes$model, value = TRUE))
+  if (engine == "gpt") models <- models[!grepl("^gpt-(4|3\\.5)", models)]
+  models
 }
 
 #.........................................
@@ -22,10 +73,12 @@
 .find_run <- function(project, prompt, model, reps,
                       reasoning_effort = .screening_defaults$reasoning_effort,
                       overinclusive = .screening_defaults$overinclusive,
-                      confidence = .screening_defaults$confidence) {
+                      confidence = .screening_defaults$confidence,
+                      engine = "gpt") {
   runs <- project$runs
   runs$run_id[which(
     runs$prompt == trimws(prompt) & runs$model == model & runs$reps == reps &
+      runs$engine == engine &
       runs$reasoning_effort == reasoning_effort & runs$overinclusive == overinclusive &
       runs$confidence == confidence
   )]
@@ -45,10 +98,20 @@
 .add_run <- function(project, prompt, model, reps,
                      reasoning_effort = .screening_defaults$reasoning_effort,
                      overinclusive = .screening_defaults$overinclusive,
-                     confidence = .screening_defaults$confidence) {
+                     confidence = .screening_defaults$confidence,
+                     engine = "gpt") {
   prompt <- trimws(prompt)
   if (!nzchar(prompt)) stop("Write a prompt.", call. = FALSE)
-  if (!isTRUE(model %in% .screening_models())) stop("Unknown model.", call. = FALSE)
+  if (!isTRUE(engine %in% names(.screening_engines))) stop("Unknown AI.", call. = FALSE)
+  known <- .screening_models(engine)
+  if (length(known) == 0) {
+    if (!is.character(model) || length(model) != 1 || is.na(model) || !nzchar(trimws(model))) {
+      stop("Write the name of the model.", call. = FALSE)
+    }
+    model <- trimws(model)
+  } else if (!isTRUE(model %in% known)) {
+    stop("Unknown model. Pick one from the list.", call. = FALSE)
+  }
   if (!is.numeric(reps) || length(reps) != 1 || !reps %in% 1:10) {
     stop("Repetitions must be a whole number from 1 to 10.", call. = FALSE)
   }
@@ -61,7 +124,7 @@
   if (!isTRUE(confidence) && !isFALSE(confidence)) {
     stop("`confidence` must be TRUE or FALSE.", call. = FALSE)
   }
-  if (length(.find_run(project, prompt, model, reps, reasoning_effort, overinclusive, confidence)) > 0) {
+  if (length(.find_run(project, prompt, model, reps, reasoning_effort, overinclusive, confidence, engine)) > 0) {
     stop("This prompt is already tried with the same model and settings.", call. = FALSE)
   }
 
@@ -69,7 +132,8 @@
     project$runs,
     data.frame(
       run_id = project$next_run_id, prompt = prompt, model = model, reps = as.integer(reps),
-      reasoning_effort = reasoning_effort, overinclusive = overinclusive, confidence = confidence
+      reasoning_effort = reasoning_effort, overinclusive = overinclusive, confidence = confidence,
+      engine = engine
     )
   )
   project$next_run_id <- project$next_run_id + 1L
@@ -203,6 +267,8 @@
 # The price_dollar of tabscreen_gpt() is not used, because it rounds the input
 # price of every request to 4 decimals, which distorts the total for cheap models.
 .token_price <- function(answers) {
+  # Some AIs (such as Ollama) report no tokens
+  if (!all(c("model", "prompt_tokens", "completion_tokens") %in% names(answers))) return(0)
   prices <- .model_prices(answers)
   sum(
     prices$prompt_tokens * prices$price_in_per_token +
@@ -215,10 +281,12 @@
   paste0("$", if (price >= 0.01) sprintf("%.2f", price) else format(signif(price, 2), scientific = FALSE))
 }
 
-# Approximate price of screening the records `ids` with a run
+# Approximate price of screening the records `ids` with a run. NA if the price of
+# the model is not known (e.g. a model in Ollama).
 .approximate_cost <- function(project, run_id, ids, reps = NULL) {
   if (length(ids) == 0) return(0)
   run <- .get_run(project, run_id)
+  if (!run$model %in% model_prizes$model) return(NA_real_)
 
   approximate_price_gpt(
     data = project$records[ids, c("studyid", "title", "abstract")],
@@ -228,7 +296,7 @@
     abstract = abstract,
     model = run$model,
     reps = if (is.null(reps)) run$reps else reps,
-    reasoning_effort = run$reasoning_effort
+    reasoning_effort = if (run$engine == "gpt") run$reasoning_effort else .screening_defaults$reasoning_effort
   )$price_dollar
 }
 
@@ -255,26 +323,48 @@
 .start_chunk <- function(chunk, prompt, model, reps, rpm, reasons, api_key,
                          reasoning_effort = .screening_defaults$reasoning_effort,
                          overinclusive = .screening_defaults$overinclusive,
-                         confidence = .screening_defaults$confidence) {
+                         confidence = .screening_defaults$confidence,
+                         engine = "gpt") {
+  fun_name <- .screening_engines[[engine]]$fun
+  args <- .engine_arguments(
+    engine, model, rpm, reasons, api_key, reasoning_effort, overinclusive, confidence
+  )
   future::future(
     lapply(seq_len(reps), function(i) {
-      answers <- AIscreenR::tabscreen_gpt(
-        data = chunk, prompt = prompt, studyid = studyid, title = title, abstract = abstract,
-        model = model, rpm = rpm, api_key = api_key, decision_description = reasons,
-        messages = FALSE, progress = FALSE, reasoning_effort = reasoning_effort,
-        verbosity = "low", overinclusive = overinclusive, confidence = confidence
+      screen <- getExportedValue("AIscreenR", fun_name)
+      answers <- do.call(
+        screen,
+        c(list(
+          data = chunk, prompt = prompt,
+          studyid = quote(studyid), title = quote(title), abstract = quote(abstract)
+        ), args)
       )$answer_data
       answers$n <- i
       answers
     }),
-    globals = list(
-      chunk = chunk, prompt = prompt, model = model, reps = reps, rpm = rpm,
-      reasons = reasons, api_key = api_key, reasoning_effort = reasoning_effort,
-      overinclusive = overinclusive, confidence = confidence
-    ),
+    globals = list(chunk = chunk, prompt = prompt, reps = reps, fun_name = fun_name, args = args),
     packages = "AIscreenR",
     seed = TRUE
   )
+}
+
+# The arguments that differ between the tabscreen functions. Only the ones that a
+# function has are sent: Ollama has no key and no request limit, and only some
+# AIs have `reasoning_effort`. The `verbosity` of tabscreen_gpt() is always "low".
+.engine_arguments <- function(engine, model, rpm, reasons, api_key, reasoning_effort,
+                              overinclusive, confidence) {
+  info <- .screening_engines[[engine]]
+  args <- list(
+    model = model, decision_description = reasons, messages = FALSE, progress = FALSE,
+    overinclusive = overinclusive, confidence = confidence
+  )
+  if (info$needs_key) {
+    args$api_key <- api_key
+    args$rpm <- rpm
+  }
+  if (info$reasoning) args$reasoning_effort <- reasoning_effort
+  if (engine == "gpt") args$verbosity <- "low"
+  args
 }
 
 # Split the result of a finished chunk into good answers and failed requests. A

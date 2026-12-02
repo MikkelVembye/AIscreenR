@@ -408,6 +408,9 @@ test_that("a project is created and opened inside the app", {
 
   shiny::testServer(app_dir(), {
     expect_null(project())
+    expect_equal(current(), "ai") # The AI is chosen first
+    choose_ai(session)
+    session$setInputs(goto = "data")
     expect_equal(current(), "data")
     expect_match(output$location_info$html, "new project will be saved as .*my_review.rds")
 

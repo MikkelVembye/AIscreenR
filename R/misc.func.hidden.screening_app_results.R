@@ -234,39 +234,92 @@
   data
 }
 
-# Excel file with the sheets
-#   records:      every record with the human decisions and the full screening
-#   prompts:      the prompts tried, and which one was chosen
-#   full_answers: every request of the full screening
-#   test_answers: every request of the test set and the fresh sample
-.write_screening_xlsx <- function(project, file) {
-  records <- project$records[, c("studyid", "source", "id", "title", "abstract", "human", "human1", "human2")]
-  records$ai <- NA_real_
-  records$ai_confidence <- NA_real_
-  chosen <- project$chosen
-  if (!is.null(chosen)) {
-    res <- .stage_results(project, "full", chosen$run_id)
-    records$ai[res$studyid] <- res$ai
-    records$ai_confidence[res$studyid] <- res$confidence
+# One sheet of results: every request of the `stages` joined with its record, so
+# each row holds the study, the human decisions and what the AI answered. With
+# `all_records`, records without an AI answer (e.g. no abstract) are added too.
+.screening_sheet <- function(project, stages, all_records = FALSE, with_prompt = FALSE) {
+  a <- project$answers[project$answers$stage %in% stages, ]
+  a <- a[order(a$stage, a$run_id, a$studyid, a$n), ]
+  r <- project$records
+  rows <- match(a$studyid, r$studyid)
+  run_key <- paste(a$stage, a$run_id)
+  runs <- project$runs[match(a$run_id, project$runs$run_id), ]
+
+  # The decision over all repetitions, and the reasons if they were asked for
+  final <- rep(NA_integer_, nrow(a))
+  for (key in unique(run_key)) {
+    first <- match(key, run_key)
+    res <- .stage_results(project, a$stage[first], a$run_id[first])
+    in_run <- run_key == key
+    final[in_run] <- res$ai[match(a$studyid[in_run], res$studyid)]
   }
+  reasons <- project$reasons
+  reason <- reasons$reason[match(
+    paste(a$stage, a$run_id, a$studyid), paste(reasons$stage, reasons$run_id, reasons$studyid)
+  )]
 
-  prompts <- project$runs
-  prompts$chosen <- prompts$run_id %in% chosen$run_id
+  human <- r$human[rows]
+  out <- data.frame(
+    studyid = a$studyid,
+    id = r$id[rows],
+    source = unname(.screening_sources[r$source[rows]]),
+    title = r$title[rows],
+    abstract = r$abstract[rows],
+    human_code = human,
+    human1 = r$human1[rows],
+    human2 = r$human2[rows],
+    set = if (length(stages) > 1) {
+      c(test = "Test set", check = "Fresh sample")[a$stage]
+    } else {
+      rep("Full screening", nrow(a))
+    },
+    prompt_number = a$run_id,
+    ai = unname(vapply(runs$engine, function(e) .screening_engines[[e]]$label, character(1))),
+    model = a$model,
+    repetition = a$n,
+    decision_gpt = a$decision_gpt,
+    decision_binary = a$decision_binary,
+    final_decision_gpt_num = final,
+    agrees_with_human = ifelse(is.na(human) | is.na(final), "", ifelse(human == final, "Yes", "No")),
+    confidence = a$confidence,
+    reason = reason,
+    prompt_tokens = a$prompt_tokens,
+    completion_tokens = a$completion_tokens,
+    date = a$run_date
+  )
+  if (with_prompt) out$prompt <- runs$prompt
 
-  answers <- project$answers[order(project$answers$stage, project$answers$run_id, project$answers$studyid), ]
+  if (all_records) {
+    rest <- r[!r$studyid %in% a$studyid, ]
+    out <- dplyr::bind_rows(out, data.frame(
+      studyid = rest$studyid, id = rest$id, source = unname(.screening_sources[rest$source]),
+      title = rest$title, abstract = rest$abstract,
+      human_code = rest$human,
+      human1 = rest$human1,
+      human2 = rest$human2
+    ))
+    out <- out[order(out$studyid, out$repetition), ]
+  }
+  rownames(out) <- NULL
+  out
+}
+
+# Excel file with two sheets
+#   Full screening: every record with the AI results of the full screening
+#   Test set:       the same for the test set and the fresh sample, for every prompt tried
+.write_screening_xlsx <- function(project, file) {
   writexl::write_xlsx(
     lapply(
       list(
-        records = records,
-        prompts = prompts,
-        full_answers = answers[answers$stage == "full", ],
-        test_answers = answers[answers$stage != "full", ]
+        "Full screening" = .screening_sheet(project, "full", all_records = TRUE),
+        "Test set" = .screening_sheet(project, c("test", "check"), with_prompt = TRUE)
       ),
       .fit_excel_cells
     ),
     file
   )
 }
+
 
 # Data from an .rds file can have columns that are not RIS fields, such as
 # human_code. They are left out, and a reference type is added if there is none.
