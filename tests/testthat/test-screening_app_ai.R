@@ -16,6 +16,7 @@ screening_handler <- function(fail = integer(0), times = Inf) {
       }
     }
     args <- list(decision_gpt = if (study > 6) "1" else "0")
+    if ("confidence" %in% names(req$body$data$tools[[1]]$parameters$properties)) args$confidence <- 80
     if (req$body$data$tools[[1]]$name == "inclusion_decision") {
       args$detailed_description <- paste("Reason", study)
     }
@@ -63,6 +64,68 @@ test_that("prompts are checked and numbered", {
   p <- .add_run(.add_run(p, "first", "gpt-6-luna", 1), "second", "gpt-6-luna", 10)
   p <- .delete_run(p, 3)
   expect_equal(.add_run(p, "third", "gpt-6-luna", 10)$runs$run_id, c(1, 2, 4)) # IDs are not reused
+})
+
+test_that("prompts with other settings are other prompts", {
+  p <- .load_screening_project(local_screening_project())
+  p <- .add_run(p, "q", "gpt-6-luna", 1)
+  p <- .add_run(p, "q", "gpt-6-luna", 1, reasoning_effort = "high", overinclusive = FALSE)
+  p <- .add_run(p, "q", "gpt-6-luna", 1, confidence = TRUE)
+
+  expect_equal(.find_run(p, " q ", "gpt-6-luna", 1), 1)
+  expect_equal(.find_run(p, "q", "gpt-6-luna", 1, "high", FALSE), 2)
+  expect_equal(.find_run(p, "q", "gpt-6-luna", 1, confidence = TRUE), 3)
+  expect_equal(.settings_label(p$runs), c("", "reasoning high, no uncertain answers", "with confidence"))
+  expect_error(.add_run(p, "q", "gpt-6-luna", 1, reasoning_effort = "max"), "low, medium or high")
+  expect_gt(.approximate_cost(p, 2, 1:10), .approximate_cost(p, 1, 1:10))
+})
+
+test_that("a project saved without the settings gets the defaults", {
+  path <- local_screening_project()
+  p <- .add_run(.load_screening_project(path), "q", "gpt-6-luna", 1)
+  p$runs <- p$runs[c("run_id", "prompt", "model", "reps")]
+  p$runs$verbosity <- "high"
+  p$answers$confidence <- NULL
+  .save_screening_project(p, path)
+
+  loaded <- .load_screening_project(path)
+  expect_equal(loaded$runs$reasoning_effort, "medium")
+  expect_true(loaded$runs$overinclusive)
+  expect_false(loaded$runs$confidence)
+  expect_false("verbosity" %in% names(loaded$runs))
+  # New prompts and answers can still be added
+  loaded <- .add_run(loaded, "other", "gpt-6-luna", 1)
+  loaded <- .add_answers(loaded, "test", 1, fake_answers(1, 1, reps = 1))
+  expect_true(is.na(loaded$answers$confidence))
+})
+
+test_that("the settings chosen in the app are saved and sent", {
+  skip_if_no_app()
+  path <- local_ai_project(reps = 1)
+  sent <- new.env()
+  handler <- screening_handler()
+  local_mock_api(function(req) {
+    sent$body <- req$body$data
+    handler(req)
+  }, .env = environment())
+
+  shiny::testServer(app_dir(), {
+    session$setInputs(
+      api_key = "dummy", prompt = "Another", model = "gpt-6-luna", reps = 1,
+      reasoning_effort = "high", overinclusive = FALSE, confidence = TRUE, test_prompt = 1
+    )
+    finish(session)
+    expect_equal(project()$runs$reasoning_effort, c("medium", "high"))
+    expect_match(output$run_list, "reasoning high, no uncertain answers, with confidence")
+    expect_match(output$comparison, "Settings")
+
+    expect_equal(unique(.stage_results(project(), "test", 2)$confidence), 80)
+    expect_true(all(is.na(.stage_results(project(), "test", 1)$confidence)))
+  })
+
+  expect_equal(sent$body$reasoning$effort, "high")
+  expect_equal(sent$body$text$verbosity, "low")
+  expect_equal(sent$body$tools[[1]]$name, "inclusion_decision_simple_binary")
 })
 
 test_that("a prompt can only be chosen when the whole test set is screened with it", {

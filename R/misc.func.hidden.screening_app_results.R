@@ -7,13 +7,16 @@
 }
 
 # The screened records of a stage with the AI decision. With more than one
-# repetition, a record is included if any of them includes it.
+# repetition, a record is included if any of them includes it. The confidence is
+# the mean of the repetitions, and NA if it was not asked for.
 .stage_results <- function(project, stage, run_id) {
   answers <- .stage_answers(project, stage, run_id)
   ids <- intersect(.stage_ids(project, stage), answers$studyid)
 
   res <- project$records[ids, ]
   res$ai <- as.integer(ids %in% answers$studyid[answers$decision_binary %in% 1])
+  known <- answers[!is.na(answers$confidence), ]
+  res$confidence <- as.numeric(tapply(known$confidence, factor(known$studyid, levels = ids), mean))
   res
 }
 
@@ -111,6 +114,7 @@
       prompt = paste("Prompt", run_id),
       model = run$model,
       reps = run$reps,
+      settings = .settings_label(run),
       answered = paste(answered, "of", length(.stage_ids(project, stage))),
       recall = performance$recall,
       specificity = performance$specificity,
@@ -161,6 +165,7 @@
   )
 
   # Extra information that report() shows when it is there
+  if (any(!is.na(rows$confidence))) data$confidence <- rows$confidence
   for (column in c("author", "year", "journal")) {
     value <- .refs_column(project, rows$studyid, column)
     if (!all(is.na(value))) data[[column]] <- value
@@ -181,7 +186,8 @@
   dir.create(folder)
   on.exit(unlink(folder, recursive = TRUE), add = TRUE)
 
-  out <- suppressMessages(report(
+  confidence <- if ("confidence" %in% names(data)) list(gpt_confidence = quote(confidence))
+  out <- suppressMessages(rlang::inject(report(
     data = data,
     studyid = studyid,
     title = title,
@@ -193,8 +199,9 @@
     format = format,
     document_title = "AI screening disagreements",
     directory = folder,
-    open = FALSE
-  ))
+    open = FALSE,
+    !!!confidence
+  )))
 
   # report() puts the styles of an HTML file in a separate folder. Render again
   # with everything inside the file, so one file can be downloaded.
@@ -235,10 +242,12 @@
 .write_screening_xlsx <- function(project, file) {
   records <- project$records[, c("studyid", "source", "id", "title", "abstract", "human", "human1", "human2")]
   records$ai <- NA_real_
+  records$ai_confidence <- NA_real_
   chosen <- project$chosen
   if (!is.null(chosen)) {
     res <- .stage_results(project, "full", chosen$run_id)
     records$ai[res$studyid] <- res$ai
+    records$ai_confidence[res$studyid] <- res$confidence
   }
 
   prompts <- project$runs

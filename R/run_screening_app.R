@@ -31,8 +31,8 @@
 #'     and `human_code` (1 = include, 0 = exclude, missing = not screened by
 #'     humans). To use [solve_or_guess()], also load a CSV or Excel file with the columns `eppi_id`, `human1` and `human2`
 #'     (1 = include, 0 = exclude): the decisions of each reviewer.
-#'   \item **Test set**: draw a random sample of 100 or 200 records with a chosen
-#'     number of included records. See [sample_references()].
+#'   \item **Test set**: draw a random sample of a chosen size (e.g. 200 records)
+#'     with a chosen number of included records. See [sample_references()].
 #'   \item **Test prompts**: try one or more prompts on the test set with
 #'     [tabscreen_gpt()].
 #'   \item **Choose prompt**: compare the prompts with [screen_analyzer()] and
@@ -46,7 +46,10 @@
 #' }
 #' Each record is asked once by default. If more repetitions are chosen, the AI
 #' includes a record when any of them includes it. Uncertain AI answers count as
-#' include. Records without an abstract are not screened.
+#' include. Records without an abstract are not screened. Under "Advanced", the
+#' repetitions and the `reasoning_effort`, `overinclusive` and `confidence`
+#' arguments of [tabscreen_gpt()] can be chosen for each prompt. The `verbosity`
+#' is always `"low"`.
 #'
 #' The Choose prompt and Results steps offer a [report()] of the disagreements, as
 #' HTML or Word. This needs Quarto and the package `quarto`.

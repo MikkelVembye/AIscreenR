@@ -444,6 +444,51 @@ test_that("a project is created and opened inside the app", {
   expect_equal(nrow(readRDS(file.path(folder, "other.rds"))), nrow(mtcars))
 })
 
+test_that("the browse menu lists folders without hidden ones", {
+  folder <- withr::local_tempdir()
+  for (name in c("b", "a", ".hidden", "$system")) dir.create(file.path(folder, name))
+  file.create(file.path(folder, "file.txt"))
+
+  expect_equal(.subfolders(folder), c("a", "b"))
+  expect_equal(.subfolders(file.path(folder, "a")), character(0))
+})
+
+test_that("the browse menu moves between folders", {
+  skip_if_no_app()
+  folder <- normalizePath(withr::local_tempdir(), winslash = "/")
+  dir.create(file.path(folder, "my reviews"))
+  withr::local_options(AIscreenR.screening_project = NULL, AIscreenR.screening_folder = folder)
+
+  shiny::testServer(app_dir(), {
+    # A folder that does not exist: start in the first folder instead
+    session$setInputs(project_folder = file.path(folder, "nope"), browse_folder = 1)
+    expect_equal(browsing(), folder)
+    expect_match(output$browser$html, "my reviews")
+
+    session$setInputs(browse_into = "my reviews")
+    expect_equal(browsing(), file.path(folder, "my reviews"))
+    expect_match(output$browser$html, "no folders in this folder")
+
+    session$setInputs(browse_up = 1)
+    expect_equal(browsing(), folder)
+
+    # Quotes from "Copy as path" are removed
+    session$setInputs(project_folder = paste0("\"", folder, "/my reviews\""), browse_folder = 2)
+    expect_equal(browsing(), file.path(folder, "my reviews"))
+  })
+})
+
+test_that("any size of the test set can be typed", {
+  skip_if_no_app()
+  local_screening_project(excluded = 20, included = 10)
+
+  shiny::testServer(app_dir(), {
+    # The drop-down sends its value as text
+    session$setInputs(test_size = "13", test_included = 4, reviewed_only = FALSE, draw_test = 1)
+    expect_length(project()$test_ids, 13)
+  })
+})
+
 test_that("an existing project is not replaced by new files", {
   skip_if_no_app()
   path <- local_screening_project()

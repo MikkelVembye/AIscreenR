@@ -48,8 +48,8 @@ file with a data frame can be loaded, with the columns \code{title}, \code{abstr
 and \code{human_code} (1 = include, 0 = exclude, missing = not screened by
 humans). To use \code{\link[=solve_or_guess]{solve_or_guess()}}, also load a CSV or Excel file with the columns \code{eppi_id}, \code{human1} and \code{human2}
 (1 = include, 0 = exclude): the decisions of each reviewer.
-\item \strong{Test set}: draw a random sample of 100 or 200 records with a chosen
-number of included records. See \code{\link[=sample_references]{sample_references()}}.
+\item \strong{Test set}: draw a random sample of a chosen size (e.g. 200 records)
+with a chosen number of included records. See \code{\link[=sample_references]{sample_references()}}.
 \item \strong{Test prompts}: try one or more prompts on the test set with
 \code{\link[=tabscreen_gpt]{tabscreen_gpt()}}.
 \item \strong{Choose prompt}: compare the prompts with \code{\link[=screen_analyzer]{screen_analyzer()}} and
@@ -63,7 +63,10 @@ with the records the AI includes and the records without an abstract.
 }
 Each record is asked once by default. If more repetitions are chosen, the AI
 includes a record when any of them includes it. Uncertain AI answers count as
-include. Records without an abstract are not screened.
+include. Records without an abstract are not screened. Under "Advanced", the
+repetitions and the \code{reasoning_effort}, \code{overinclusive} and \code{confidence}
+arguments of \code{\link[=tabscreen_gpt]{tabscreen_gpt()}} can be chosen for each prompt. The \code{verbosity}
+is always \code{"low"}.
 
 The Choose prompt and Results steps offer a \code{\link[=report]{report()}} of the disagreements, as
 HTML or Word. This needs Quarto and the package \code{quarto}.

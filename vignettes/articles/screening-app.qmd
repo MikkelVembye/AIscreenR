@@ -29,9 +29,10 @@ library(AIscreenR)
 run_screening_app()
 ```
 
-In the first step, you choose a **folder** and a **project name**. All work is
-saved in the project file, such as `my_review.rds`. To continue later, pick it
-among the saved projects in the folder and click *Open project*. Use one project
+In the first step, you choose a **folder** and a **project name**. Write the
+folder, or click *Browse...* to find it. All work is saved in the project file,
+such as `my_review.rds`. To continue later, pick it among the saved projects in
+the folder and click *Open project*. Use one project
 per review. You can also open a project directly with
 `run_screening_app("my_review.rds")`.
 
@@ -68,8 +69,8 @@ bottom takes you to the next one, and you can always go back.
 1. **Data**: open a saved project, or write a new project name, upload the RIS
    files or the data file and click *Create project*. Then add the reviewer file,
    if you have one.
-2. **Test set**: draw a random sample of 100 or 200 records and choose how many
-   of them were included by you. Include at least 10, preferably more.
+2. **Test set**: pick or type the size of a random sample, such as 200 records,
+   and choose how many of them were included by you. Include at least 10, preferably more.
 3. **Test prompts**: write a prompt, choose the model and click *Test this
    prompt*. The approximate cost is shown first. Improve the prompt and test it
    again as often as you like.
@@ -95,6 +96,12 @@ bottom takes you to the next one, and you can always go back.
   times, and a record is then included if **any** repetition includes it. This
   costs more. To compare other cutoffs, use `tabscreen_gpt()` and
   `screen_analyzer()` in R, as in the vignette.
+- Under *Advanced* you can also choose the *reasoning effort* of the model,
+  whether it may answer *uncertain*, and whether it should say how *confident* it
+  is (0 to 100). The choices are saved with the prompt and used for all its
+  screening. Higher reasoning effort costs more. The confidence does not change
+  what is included. It is shown with the disagreements, in the reports and in the
+  Excel file.
 - **Small differences can be chance.** With 50 included records, one record
   changes recall by 2 percentage points.
 - **The best prompt tends to look too good**, because it was tuned on the test

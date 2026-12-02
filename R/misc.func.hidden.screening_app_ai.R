@@ -1,8 +1,8 @@
 # Internal functions for the screening app: prompts and AI screening
 #
-# A "run" is one prompt with a model and a number of repetitions. It is screened
-# in three possible stages: "test" (the test set), "check" (a fresh sample) and
-# "full" (all records).
+# A "run" is one prompt with a model, a number of repetitions and the settings
+# in .screening_defaults. It is screened in three possible stages: "test" (the
+# test set), "check" (a fresh sample) and "full" (all records).
 
 # OpenAI models with a known price. tabscreen_gpt() rejects gpt-4 and gpt-3.5.
 .screening_models <- function() {
@@ -14,21 +14,63 @@
 # Prompts ----
 #.........................................
 
-.add_run <- function(project, prompt, model, reps) {
+# The settings of tabscreen_gpt() that can be chosen in the app, with its
+# defaults. The verbosity is always "low".
+.screening_defaults <- list(reasoning_effort = "medium", overinclusive = TRUE, confidence = FALSE)
+
+# The ID of the run with this prompt and these settings. Empty if there is none.
+.find_run <- function(project, prompt, model, reps,
+                      reasoning_effort = .screening_defaults$reasoning_effort,
+                      overinclusive = .screening_defaults$overinclusive,
+                      confidence = .screening_defaults$confidence) {
+  runs <- project$runs
+  runs$run_id[which(
+    runs$prompt == trimws(prompt) & runs$model == model & runs$reps == reps &
+      runs$reasoning_effort == reasoning_effort & runs$overinclusive == overinclusive &
+      runs$confidence == confidence
+  )]
+}
+
+# The settings of runs that differ from the defaults, as text. "" if none do.
+.settings_label <- function(runs) {
+  default <- .screening_defaults
+  parts <- cbind(
+    ifelse(runs$reasoning_effort != default$reasoning_effort, paste("reasoning", runs$reasoning_effort), NA),
+    ifelse(runs$overinclusive != default$overinclusive, "no uncertain answers", NA),
+    ifelse(runs$confidence != default$confidence, "with confidence", NA)
+  )
+  apply(parts, 1, function(x) paste(x[!is.na(x)], collapse = ", "))
+}
+
+.add_run <- function(project, prompt, model, reps,
+                     reasoning_effort = .screening_defaults$reasoning_effort,
+                     overinclusive = .screening_defaults$overinclusive,
+                     confidence = .screening_defaults$confidence) {
   prompt <- trimws(prompt)
   if (!nzchar(prompt)) stop("Write a prompt.", call. = FALSE)
   if (!isTRUE(model %in% .screening_models())) stop("Unknown model.", call. = FALSE)
   if (!is.numeric(reps) || length(reps) != 1 || !reps %in% 1:10) {
     stop("Repetitions must be a whole number from 1 to 10.", call. = FALSE)
   }
-  runs <- project$runs
-  if (any(runs$prompt == prompt & runs$model == model & runs$reps == reps)) {
-    stop("This prompt is already tried with the same model and repetitions.", call. = FALSE)
+  if (!isTRUE(reasoning_effort %in% c("low", "medium", "high"))) {
+    stop("Reasoning effort must be low, medium or high.", call. = FALSE)
+  }
+  if (!isTRUE(overinclusive) && !isFALSE(overinclusive)) {
+    stop("`overinclusive` must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (!isTRUE(confidence) && !isFALSE(confidence)) {
+    stop("`confidence` must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (length(.find_run(project, prompt, model, reps, reasoning_effort, overinclusive, confidence)) > 0) {
+    stop("This prompt is already tried with the same model and settings.", call. = FALSE)
   }
 
   project$runs <- rbind(
-    runs,
-    data.frame(run_id = project$next_run_id, prompt = prompt, model = model, reps = as.integer(reps))
+    project$runs,
+    data.frame(
+      run_id = project$next_run_id, prompt = prompt, model = model, reps = as.integer(reps),
+      reasoning_effort = reasoning_effort, overinclusive = overinclusive, confidence = confidence
+    )
   )
   project$next_run_id <- project$next_run_id + 1L
   project
@@ -88,7 +130,7 @@
     stage = character(0), run_id = integer(0), studyid = integer(0), n = integer(0),
     decision_gpt = character(0), decision_binary = numeric(0), model = character(0),
     prompt_tokens = numeric(0), completion_tokens = numeric(0), submodel = character(0),
-    run_date = character(0)
+    run_date = character(0), confidence = numeric(0)
   )
 }
 
@@ -185,7 +227,8 @@
     title = title,
     abstract = abstract,
     model = run$model,
-    reps = if (is.null(reps)) run$reps else reps
+    reps = if (is.null(reps)) run$reps else reps,
+    reasoning_effort = run$reasoning_effort
   )$price_dollar
 }
 
@@ -209,20 +252,25 @@
 # Each repetition is its own call with reps = 1, because tabscreen_gpt() with
 # reps > 1 stops with an error (and loses all answers) if a record has both
 # failed and successful requests.
-.start_chunk <- function(chunk, prompt, model, reps, rpm, reasons, api_key) {
+.start_chunk <- function(chunk, prompt, model, reps, rpm, reasons, api_key,
+                         reasoning_effort = .screening_defaults$reasoning_effort,
+                         overinclusive = .screening_defaults$overinclusive,
+                         confidence = .screening_defaults$confidence) {
   future::future(
     lapply(seq_len(reps), function(i) {
       answers <- AIscreenR::tabscreen_gpt(
         data = chunk, prompt = prompt, studyid = studyid, title = title, abstract = abstract,
         model = model, rpm = rpm, api_key = api_key, decision_description = reasons,
-        messages = FALSE, progress = FALSE
+        messages = FALSE, progress = FALSE, reasoning_effort = reasoning_effort,
+        verbosity = "low", overinclusive = overinclusive, confidence = confidence
       )$answer_data
       answers$n <- i
       answers
     }),
     globals = list(
       chunk = chunk, prompt = prompt, model = model, reps = reps, rpm = rpm,
-      reasons = reasons, api_key = api_key
+      reasons = reasons, api_key = api_key, reasoning_effort = reasoning_effort,
+      overinclusive = overinclusive, confidence = confidence
     ),
     packages = "AIscreenR",
     seed = TRUE

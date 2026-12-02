@@ -126,10 +126,26 @@
 # Project file ----
 #.........................................
 
+# "Copy as path" in Windows puts quotes around the path
+.clean_folder <- function(folder) gsub("^\"|\"$", "", trimws(folder))
+
+# The names of the folders inside a folder, for the browse menu. Hidden and
+# system folders are left out.
+.subfolders <- function(folder) {
+  names <- list.dirs(folder, full.names = FALSE, recursive = FALSE)
+  sort(names[!grepl("^[.$]", names)])
+}
+
+# The drives of a Windows computer. Other systems have no drive letters.
+.drives <- function() {
+  if (.Platform$OS.type != "windows") return(character(0))
+  drives <- paste0(LETTERS, ":/")
+  drives[dir.exists(drives)]
+}
+
 # The project file for a folder and a project name written in the app
 .project_path <- function(folder, name) {
-  # "Copy as path" in Windows puts quotes around the path
-  folder <- gsub("^\"|\"$", "", trimws(folder))
+  folder <- .clean_folder(folder)
   name <- trimws(name)
 
   if (!nzchar(folder) || !dir.exists(folder)) stop("The folder does not exist.", call. = FALSE)
@@ -157,7 +173,8 @@
       test_ids = integer(0),  # The test set used to compare prompts
       check_ids = integer(0), # A fresh sample to check the chosen prompt
       runs = data.frame(      # The prompts that are tried
-        run_id = integer(0), prompt = character(0), model = character(0), reps = integer(0)
+        run_id = integer(0), prompt = character(0), model = character(0), reps = integer(0),
+        reasoning_effort = character(0), overinclusive = logical(0), confidence = logical(0)
       ),
       next_run_id = 1L,
       answers = .empty_answers(),
@@ -190,6 +207,14 @@
   }
   if (!identical(project$format, .screening_format)) {
     stop("\"", path, "\" was made by an older version of the app. Use a new file name.", call. = FALSE)
+  }
+  # Prompts saved before these settings could be chosen used the defaults
+  for (setting in setdiff(names(.screening_defaults), names(project$runs))) {
+    project$runs[[setting]] <- rep(.screening_defaults[[setting]], nrow(project$runs))
+  }
+  project$runs$verbosity <- NULL # Could be chosen before, now it is always "low"
+  if (!"confidence" %in% names(project$answers)) {
+    project$answers$confidence <- rep(NA_real_, nrow(project$answers))
   }
   project
 }

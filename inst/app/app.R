@@ -127,6 +127,12 @@ style <- "
   .box details { border: 0; padding: 0; }
   .box summary { padding: 0 0 12px; font-weight: normal; color: var(--accent-dark); }
 
+  .folder-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--line);
+                 border-radius: 6px; background: var(--field); }
+  .folder-list button { display: block; width: 100%; padding: 6px 12px; border: 0;
+                        background: transparent; text-align: left; }
+  .folder-list button:hover, .folder-list button:focus { background: var(--tint); }
+
   .step-footer { display: flex; justify-content: space-between; align-items: center;
                  flex-wrap: wrap; gap: 12px; margin-top: 24px; }
   .hint { color: var(--muted); }
@@ -191,6 +197,9 @@ first_do <- function(text, id) {
 
 percent <- function(x) ifelse(is.na(x), "-", paste0(round(100 * x), "%"))
 
+# For tables that show the settings of prompts
+or_standard <- function(label) ifelse(nzchar(label), label, "default")
+
 # The table from .comparison_table() with names that explain themselves
 show_comparison <- function(table) {
   if (is.null(table)) return(NULL)
@@ -207,6 +216,9 @@ show_comparison <- function(table) {
   )
   # Repetitions are rare, so they are only shown when used
   if (any(table$reps > 1)) out <- cbind(out[1:2], "Repetitions" = table$reps, out[-(1:2)])
+  if (any(nzchar(table$settings))) {
+    out <- cbind(out[1:2], "Settings" = or_standard(table$settings), out[-(1:2)])
+  }
   if (any(nzchar(table$ai_solving))) {
     out[["AI solving probability"]] <- table$ai_solving
     out[["AI / human1"]] <- table$vs_human1
@@ -262,9 +274,11 @@ ui <- shiny::fluidPage(
             title = "Your project",
             shiny::div(
               class = "columns",
-              shiny::div(class = "wide", shiny::textInput(
-                "project_folder", "Folder", value = start_folder, width = "100%"
-              )),
+              shiny::div(
+                class = "wide",
+                shiny::textInput("project_folder", "Folder", value = start_folder, width = "100%"),
+                shiny::actionButton("browse_folder", "Browse...")
+              ),
               shiny::div(class = "narrow", shiny::textInput(
                 "project_name", "Project name", value = start_name, width = "100%"
               ))
@@ -300,7 +314,11 @@ ui <- shiny::fluidPage(
           shiny::div(
             class = "columns",
             shiny::div(class = "narrow", box(
-              shiny::radioButtons("test_size", "Size of the test set", c(100, 200), selected = 200, inline = TRUE),
+              shiny::selectizeInput(
+                "test_size", "Size of the test set (pick or type a number)",
+                choices = c(50, 100, 200, 300, 500), selected = 200,
+                options = list(create = TRUE, createFilter = "^[1-9][0-9]*$")
+              ),
               shiny::numericInput("test_included", "How many of them you included", 50, min = 1, step = 1),
               shiny::checkboxInput("reviewed_only", "Prefer records with both reviewers' decisions", TRUE),
               shiny::actionButton("draw_test", "Draw test set", class = "btn-primary btn-block")
@@ -338,7 +356,20 @@ ui <- shiny::fluidPage(
                 shiny::p(class = "muted", paste(
                   "With more than 1, a record is included if any repetition includes it.",
                   "The cost grows with the number."
-                ))
+                )),
+                shiny::selectInput(
+                  "reasoning_effort", "Reasoning effort", c("low", "medium", "high"),
+                  selected = app$.screening_defaults$reasoning_effort, selectize = FALSE
+                ),
+                shiny::p(class = "muted", "Higher effort costs more."),
+                shiny::checkboxInput(
+                  "overinclusive", "Let the model answer uncertain (counts as include)",
+                  app$.screening_defaults$overinclusive
+                ),
+                shiny::checkboxInput(
+                  "confidence", "Ask how confident the model is (0 to 100)",
+                  app$.screening_defaults$confidence
+                )
               ),
               shiny::uiOutput("prompt_cost"),
               shiny::actionButton("test_prompt", "Test this prompt", class = "btn-primary btn-lg btn-block")
@@ -628,6 +659,63 @@ server <- function(input, output, session) {
     }
   })
 
+  # The browse menu for the project folder
+  browsing <- shiny::reactiveVal(start_folder) # The folder shown in the menu
+
+  browse_to <- function(folder) {
+    if (dir.exists(folder)) browsing(normalizePath(folder, winslash = "/"))
+  }
+
+  shiny::observeEvent(input$browse_folder, {
+    # Start in the folder of the field, if there is one
+    typed <- app$.clean_folder(or_default(input$project_folder, start_folder))
+    browse_to(if (dir.exists(typed)) typed else start_folder)
+    shiny::showModal(shiny::modalDialog(
+      title = "Choose a folder",
+      shiny::uiOutput("browser"),
+      footer = shiny::tagList(
+        shiny::modalButton("Cancel"),
+        shiny::actionButton("browse_use", "Use this folder", class = "btn-primary")
+      )
+    ))
+  })
+
+  output$browser <- shiny::renderUI({
+    folder <- browsing()
+    # A button that sends its value to the server
+    pick <- function(input_id, value, class = NULL) {
+      shiny::tags$button(
+        type = "button", class = class, `data-value` = value,
+        onclick = sprintf(
+          "Shiny.setInputValue('%s', this.dataset.value, {priority: 'event'})", input_id
+        ),
+        value
+      )
+    }
+    inside <- app$.subfolders(folder)
+    shiny::tagList(
+      shiny::p(shiny::strong(folder)),
+      shiny::p(
+        shiny::actionButton("browse_up", "↑ Up one level"),
+        lapply(app$.drives(), pick, input_id = "browse_drive", class = "btn btn-default")
+      ),
+      if (length(inside) == 0) {
+        shiny::p(class = "muted", "There are no folders in this folder.")
+      } else {
+        shiny::div(class = "folder-list", lapply(inside, pick, input_id = "browse_into"))
+      }
+    )
+  })
+
+  shiny::observeEvent(input$browse_up, browse_to(dirname(browsing())))
+  shiny::observeEvent(input$browse_into, browse_to(file.path(browsing(), input$browse_into)))
+  shiny::observeEvent(input$browse_drive, browse_to(input$browse_drive))
+
+  shiny::observeEvent(input$browse_use, {
+    shiny::updateTextInput(session, "project_folder", value = browsing())
+    shiny::removeModal()
+  })
+
   # List the saved files of the folder
   shiny::observe({
     shiny::req(is.null(project()))
@@ -847,7 +935,9 @@ server <- function(input, output, session) {
   #.........................................
 
   shiny::observeEvent(input$test_size, {
-    shiny::updateNumericInput(session, "test_included", value = as.numeric(input$test_size) / 4)
+    size <- suppressWarnings(as.numeric(input$test_size))
+    shiny::req(!is.na(size))
+    shiny::updateNumericInput(session, "test_included", value = max(1, round(size / 4)))
   }, ignoreInit = TRUE)
 
   shiny::observeEvent(input$draw_test, {
@@ -941,7 +1031,8 @@ server <- function(input, output, session) {
       task = t,
       future = app$.start_chunk(
         p$records[ids, c("studyid", "title", "abstract")], run$prompt, run$model,
-        task_reps(p, t), t$rpm, reasons, ai_key
+        task_reps(p, t), t$rpm, reasons, ai_key,
+        run$reasoning_effort, run$overinclusive, run$confidence
       )
     )
   }
@@ -1205,6 +1296,9 @@ server <- function(input, output, session) {
       ai = app$.decision_label(rows$ai),
       reason = rows$reason
     )
+    if (any(!is.na(rows$confidence))) {
+      shown <- cbind(shown[1:5], confidence = round(rows$confidence), shown["reason"])
+    }
     DT::datatable(shown, rownames = FALSE, selection = "none")
   }
 
@@ -1251,11 +1345,20 @@ server <- function(input, output, session) {
     shiny::updateTextAreaInput(session, "prompt", value = trimws(gsub("\\s*\n\\s*", " ", text)))
   })
 
-  # The prompt in the field, if it has been tried already
-  same_run <- function(p) {
-    runs <- p$runs
-    runs$run_id[runs$prompt == trimws(input$prompt) & runs$model == input$model & runs$reps == input$reps]
+  # The prompt and the settings in the fields
+  prompt_fields <- function() {
+    default <- app$.screening_defaults
+    list(
+      prompt = input$prompt, model = input$model, reps = input$reps,
+      reasoning_effort = or_default(input$reasoning_effort, default$reasoning_effort),
+      overinclusive = or_default(input$overinclusive, default$overinclusive),
+      confidence = or_default(input$confidence, default$confidence)
+    )
   }
+
+  # The prompt in the field, if it has been tried already with the same settings
+  same_run <- function(p) do.call(app$.find_run, c(list(p), prompt_fields()))
+  add_run <- function(p) do.call(app$.add_run, c(list(p), prompt_fields()))
 
   # One click saves the prompt and screens the test set with it
   shiny::observeEvent(input$test_prompt, {
@@ -1265,7 +1368,7 @@ server <- function(input, output, session) {
 
     id <- if (isTRUE(nzchar(trimws(input$prompt)))) same_run(p) else integer(0)
     if (length(id) == 0) {
-      if (!change_project(function(p) app$.add_run(p, input$prompt, input$model, input$reps))) return()
+      if (!change_project(add_run)) return()
       id <- max(project()$runs$run_id)
     }
     start_screening(list(task(project(), "test", id)))
@@ -1286,7 +1389,7 @@ server <- function(input, output, session) {
     cost <- tryCatch({
       id <- same_run(p)
       if (length(id) == 0) {
-        p <- app$.add_run(p, input$prompt, input$model, input$reps)
+        p <- add_run(p)
         id <- max(p$runs$run_id)
       }
       app$.approximate_cost(p, id, app$.missing_ids(p, "test", id))
@@ -1316,6 +1419,10 @@ server <- function(input, output, session) {
       check.names = FALSE
     )
     if (any(p$runs$reps > 1)) table <- cbind(table[1:2], "Repetitions" = p$runs$reps, table[-(1:2)])
+    settings <- app$.settings_label(p$runs)
+    if (any(nzchar(settings))) {
+      table <- cbind(table[1:2], "Settings" = or_standard(settings), table[-(1:2)])
+    }
     table
   })
 
@@ -1516,7 +1623,8 @@ server <- function(input, output, session) {
       box(
         title = paste("Chosen: Prompt", run$run_id),
         shiny::p(class = "muted", paste0(
-          run$model, if (run$reps > 1) paste0(", ", run$reps, " repetitions")
+          run$model, if (run$reps > 1) paste0(", ", run$reps, " repetitions"),
+          if (nzchar(app$.settings_label(run))) paste0(", ", app$.settings_label(run))
         )),
         shiny::div(class = "well", run$prompt),
         go_button("compare", "Change prompt", "btn-default btn-sm")

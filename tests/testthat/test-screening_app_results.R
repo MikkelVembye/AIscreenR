@@ -133,6 +133,15 @@ test_that("a failed analysis shows its message", {
   })
 })
 
+test_that("the confidence is the mean of the repetitions and goes into the report data", {
+  p <- .load_screening_project(local_screened_project())
+  expect_false("confidence" %in% names(.report_data(p, "test", 1)))
+
+  p$answers$confidence <- ifelse(p$answers$n %% 2 == 0, 60, 80)
+  expect_equal(unique(.stage_results(p, "test", 1)$confidence), 70)
+  expect_equal(unique(.report_data(p, "test", 1)$confidence), 70)
+})
+
 test_that(".report_data() holds the records where the AI differs from the humans", {
   p <- .load_screening_project(local_screened_project())
   p$refs$included$author <- paste("Author", 1:12)
