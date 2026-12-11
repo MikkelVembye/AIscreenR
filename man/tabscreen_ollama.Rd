@@ -3,7 +3,7 @@
 \encoding{UTF-8}
 \name{tabscreen_ollama}
 \alias{tabscreen_ollama}
-\title{Title and abstract screening with OLLAMA API models using function calls via the tools argument}
+\title{Title and abstract screening with Ollama models}
 \usage{
 tabscreen_ollama(data, prompt, studyid, title, abstract,
 api_url = "http://127.0.0.1:11434/api/chat", ..., model, role = "user",
@@ -11,7 +11,8 @@ tools = NULL, tool_choice = NULL, context_length = NULL, top_p = 1,
 time_info = TRUE, max_tries = 16, max_seconds = NULL, backoff = NULL,
 after = NULL, reps = 1, seed_par = NULL, progress = TRUE,
 decision_description = FALSE, overinclusive = TRUE, confidence = FALSE, messages = TRUE,
-incl_cutoff_upper = NULL, incl_cutoff_lower = NULL, force = FALSE)
+incl_cutoff_upper = NULL, incl_cutoff_lower = NULL, force = FALSE,
+response_format = c("auto", "tools", "json_schema"))
 }
 \arguments{
 \item{data}{Dataset containing the titles and abstracts.}
@@ -27,10 +28,16 @@ automatically.}
 
 \item{api_url}{Character string with the endpoint URL for OLLAMA's API. Default is \code{"http://127.0.0.1:11434/api/chat"}.}
 
-\item{...}{Further argument to pass to the request body.}
+\item{...}{Additional native Ollama request fields, such as \code{think} and
+\code{keep_alive}. Supply generation settings with \code{options}, for example
+\code{options = list(temperature = 0, num_predict = 1024)}. Common sampling
+settings such as \code{temperature} can also be supplied directly and are moved
+into \code{options}; explicit \code{options} take precedence, except that \code{top_p}
+always comes from the screening grid. \code{context_length} overrides
+\code{options$num_ctx}. Streaming is always disabled.}
 
 \item{model}{Character string with the name of the OLLAMA model. Can take
-multiple OLLAMA models. Default = \code{"llama3.2:latest"}.
+multiple OLLAMA models. Must be supplied explicitly.
 Find available models at \url{https://ollama.com/library}.}
 
 \item{role}{Character string indicate the role of the user. Default is \code{"user"}.}
@@ -39,7 +46,9 @@ Find available models at \url{https://ollama.com/library}.}
 For detailed responses, the function uses tools that include detailed description capabilities.}
 
 \item{tool_choice}{Specification for which tool to use. Default behavior is set based on \code{decision_description} parameter.
-For simple responses uses "inclusion_decision_simple", for detailed responses uses "inclusion_decision".}
+For simple responses uses "inclusion_decision_simple", for detailed responses uses "inclusion_decision".
+This selects the expected function for validation; Ollama's native API does
+not support OpenAI-style forced \code{tool_choice}.}
 
 \item{context_length}{Integer specifying the context window size (in tokens) for the model.
 Ollama automatically sets the context length based on available VRAM: 4k for < 24 GiB,
@@ -111,6 +120,19 @@ title and abstract 4 times, we suggest that the study should be check by a human
 \item{force}{Logical argument indicating whether to force the function to use more than
 10 iterations. This argument is developed to avoid the conduct of wrong and extreme sized screening.
 Default is \code{FALSE}.}
+
+\item{response_format}{Output strategy: \code{"auto"} (default) uses tool calling
+and, if neither a tool call nor a JSON object is returned, retries once
+using a JSON schema. \code{"tools"} disables this fallback. \code{"json_schema"}
+requests structured JSON directly and does not require tool capability.
+All modes accept JSON objects in \code{message$content}, validating the decision
+against the selected tool's allowed values. The schema comes from that
+tool (the first tool by default).
+Ollama Cloud does not currently support structured outputs; use \code{"tools"}
+there. Automatic fallback is skipped for ollama.com endpoints and model
+names ending in \verb{:cloud} or \code{-cloud}.
+Cloud models should be accessed through a signed-in local Ollama instance;
+direct authenticated requests to Ollama Cloud are not supported.}
 }
 \value{
 An object of class \code{"gpt"}. The object is a list containing the following
@@ -128,9 +150,9 @@ For more information on how to install and use OLLAMA, see \url{https://docs.oll
 Be aware that this function requires that you have OLLAMA installed and running on your local machine.
 The function allows to run title and abstract screening across multiple prompts and with
 repeated questions to check for consistency across answers. All of which can be done in parallel.
-The function draws on the newly developed function calling which is called via the
-tools argument in the request body. Function calls ensure more reliable and consistent responses to ones
-requests. See Vembye, Christensen, Mølgaard, and Schytt. (2025) \doi{10.1037/met0000769}
+The function uses tool calling or JSON-schema structured outputs to obtain
+screening decisions. Structured output does not guarantee accurate decisions.
+See Vembye, Christensen, Mølgaard, and Schytt. (2025) \doi{10.1037/met0000769}
 for guidance on how adequately to conduct title and abstract screening with OLLAMA models.
 }
 \note{

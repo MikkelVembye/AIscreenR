@@ -5,6 +5,7 @@
 * `report()` now rejects missing, non-scalar, and missing-value formats with a consistent validation error.
 * `screen_errors()` now returns the original object when there are no errors to rescreen.
 * `tabscreen_gpt()` now handles malformed model responses when `token_info = FALSE` without failing while removing token columns.
+* `tabscreen_ollama()` now accepts JSON decisions when tool calls are absent, offers automatic local JSON-schema fallback and explicit `response_format` modes, sends sampling settings under native Ollama `options`, accepts model names without `:latest`, and preserves underlying request errors.
 
 ## Minor improvements
 * `rank_one_diagnostic()` now computes the p-value as `(1 + #{T_boot >= T_obs}) / (B + 1)`, so it is never exactly 0.
