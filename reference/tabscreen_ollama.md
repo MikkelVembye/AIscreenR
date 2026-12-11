@@ -1,4 +1,4 @@
-# Title and abstract screening with OLLAMA API models using function calls via the tools argument
+# Title and abstract screening with Ollama models
 
 This function supports the conduct of title and abstract screening with
 OLLAMA API models in R. Specifically, it allows the user to draw on
@@ -9,11 +9,10 @@ this function requires that you have OLLAMA installed and running on
 your local machine. The function allows to run title and abstract
 screening across multiple prompts and with repeated questions to check
 for consistency across answers. All of which can be done in parallel.
-The function draws on the newly developed function calling which is
-called via the tools argument in the request body. Function calls ensure
-more reliable and consistent responses to ones requests. See Vembye,
-Christensen, Mølgaard, and Schytt. (2025)
-[doi:10.1037/met0000769](https://doi.org/10.1037/met0000769) for
+The function uses tool calling or JSON-schema structured outputs to
+obtain screening decisions. Structured output does not guarantee
+accurate decisions. See Vembye, Christensen, Mølgaard, and Schytt.
+(2025) [doi:10.1037/met0000769](https://doi.org/10.1037/met0000769) for
 guidance on how adequately to conduct title and abstract screening with
 OLLAMA models.
 
@@ -26,7 +25,8 @@ tools = NULL, tool_choice = NULL, context_length = NULL, top_p = 1,
 time_info = TRUE, max_tries = 16, max_seconds = NULL, backoff = NULL,
 after = NULL, reps = 1, seed_par = NULL, progress = TRUE,
 decision_description = FALSE, overinclusive = TRUE, confidence = FALSE, messages = TRUE,
-incl_cutoff_upper = NULL, incl_cutoff_lower = NULL, force = FALSE)
+incl_cutoff_upper = NULL, incl_cutoff_lower = NULL, force = FALSE,
+response_format = c("auto", "tools", "json_schema"))
 ```
 
 ## Arguments
@@ -58,12 +58,18 @@ incl_cutoff_upper = NULL, incl_cutoff_lower = NULL, force = FALSE)
 
 - ...:
 
-  Further argument to pass to the request body.
+  Additional native Ollama request fields, such as `think` and
+  `keep_alive`. Supply generation settings with `options`, for example
+  `options = list(temperature = 0, num_predict = 1024)`. Common sampling
+  settings such as `temperature` can also be supplied directly and are
+  moved into `options`; explicit `options` take precedence, except that
+  `top_p` always comes from the screening grid. `context_length`
+  overrides `options$num_ctx`. Streaming is always disabled.
 
 - model:
 
   Character string with the name of the OLLAMA model. Can take multiple
-  OLLAMA models. Default = `"llama3.2:latest"`. Find available models at
+  OLLAMA models. Must be supplied explicitly. Find available models at
   <https://ollama.com/library>.
 
 - role:
@@ -81,7 +87,9 @@ incl_cutoff_upper = NULL, incl_cutoff_lower = NULL, force = FALSE)
   Specification for which tool to use. Default behavior is set based on
   `decision_description` parameter. For simple responses uses
   "inclusion_decision_simple", for detailed responses uses
-  "inclusion_decision".
+  "inclusion_decision". This selects the expected function for
+  validation; Ollama's native API does not support OpenAI-style forced
+  `tool_choice`.
 
 - context_length:
 
@@ -194,6 +202,21 @@ incl_cutoff_upper = NULL, incl_cutoff_lower = NULL, force = FALSE)
   Logical argument indicating whether to force the function to use more
   than 10 iterations. This argument is developed to avoid the conduct of
   wrong and extreme sized screening. Default is `FALSE`.
+
+- response_format:
+
+  Output strategy: `"auto"` (default) uses tool calling and, if neither
+  a tool call nor a JSON object is returned, retries once using a JSON
+  schema. `"tools"` disables this fallback. `"json_schema"` requests
+  structured JSON directly and does not require tool capability. All
+  modes accept JSON objects in `message$content`, validating the
+  decision against the selected tool's allowed values. The schema comes
+  from that tool (the first tool by default). Ollama Cloud does not
+  currently support structured outputs; use `"tools"` there. Automatic
+  fallback is skipped for ollama.com endpoints and model names ending in
+  `:cloud` or `-cloud`. Cloud models should be accessed through a
+  signed-in local Ollama instance; direct authenticated requests to
+  Ollama Cloud are not supported.
 
 ## Value
 

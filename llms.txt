@@ -260,8 +260,7 @@ models
   : Title and abstract screening with GROQ API models using function
   calls via the tools argument
 - [`tabscreen_ollama()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_ollama.md)
-  : Title and abstract screening with OLLAMA API models using function
-  calls via the tools argument
+  : Title and abstract screening with Ollama models
 - [`tabscreen_gpt.tools_responses()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_gpt.tools_responses.md)
   [`tabscreen_gpt()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_gpt.tools_responses.md)
   **\[stable\]** : Title and abstract screening with GPT API models

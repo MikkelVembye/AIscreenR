@@ -49,11 +49,35 @@ before screening.
 Browse available models in the official model library:
 <https://ollama.com/models>
 
-Choose a model that supports tool/function-calling, as
-[`tabscreen_ollama()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_ollama.md)
-relies on structured output. A model that supports tool/function-calling
-will have a `tools` tag in model documentation. An example model that
-supports tools is `llama3.2:latest`.
+For the default tool-calling workflow, choose a model with a `tools` tag
+in its documentation, such as `llama3.2:latest`. Tool support does not
+guarantee that every response will contain a tool call.
+
+`response_format = "auto"` (the default) accepts either tool calls or
+JSON objects. If a local model returns neither, the function makes one
+additional request using Ollama’s JSON-schema structured outputs. To
+request structured JSON directly, including with local models that do
+not support tools, use `response_format = "json_schema"`. Use
+`response_format = "tools"` to disable the fallback. Invalid decisions
+remain errors; ordinary prose is never interpreted as an inclusion or
+exclusion.
+
+Ollama Cloud does not currently support structured outputs. Access cloud
+models through a signed-in local Ollama instance and use
+`response_format = "tools"`. Automatic schema fallback is skipped for
+model names ending in `:cloud` or `-cloud`, and for ollama.com
+endpoints; direct authenticated cloud requests are not supported by this
+function.
+
+Generation settings belong under `options`, for example
+`options = list(temperature = 0, num_predict = 1024)`. Common settings
+such as `temperature = 0` supplied through `...` are also moved into
+`options`. Native request fields such as `think = FALSE` (for models
+that support it) and `keep_alive = "5m"` remain at the top level.
+Increasing `options$num_predict` can help when responses are truncated,
+while `context_length` controls the input context window. Structured
+output constrains the response format, not the accuracy of screening
+decisions.
 
 ![](figures/ollama_llama32.png)
 

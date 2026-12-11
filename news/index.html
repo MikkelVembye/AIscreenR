@@ -53,6 +53,8 @@
 <code><a href="../reference/screen_errors.html">screen_errors()</a></code> now returns the original object when there are no errors to rescreen.</li>
 <li>
 <code><a href="../reference/tabscreen_gpt.tools_responses.html">tabscreen_gpt()</a></code> now handles malformed model responses when <code>token_info = FALSE</code> without failing while removing token columns.</li>
+<li>
+<code><a href="../reference/tabscreen_ollama.html">tabscreen_ollama()</a></code> now accepts JSON decisions when tool calls are absent, offers automatic local JSON-schema fallback and explicit <code>response_format</code> modes, sends sampling settings under native Ollama <code>options</code>, accepts model names without <code>:latest</code>, and preserves underlying request errors.</li>
 </ul></div>
 <div class="section level3">
 <h3 id="minor-improvements-0-5-1-9999">Minor improvements<a class="anchor" aria-label="anchor" href="#minor-improvements-0-5-1-9999"></a></h3>

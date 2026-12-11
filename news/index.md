@@ -16,6 +16,12 @@
 - [`tabscreen_gpt()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_gpt.tools_responses.md)
   now handles malformed model responses when `token_info = FALSE`
   without failing while removing token columns.
+- [`tabscreen_ollama()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_ollama.md)
+  now accepts JSON decisions when tool calls are absent, offers
+  automatic local JSON-schema fallback and explicit `response_format`
+  modes, sends sampling settings under native Ollama `options`, accepts
+  model names without `:latest`, and preserves underlying request
+  errors.
 
 ### Minor improvements
 
