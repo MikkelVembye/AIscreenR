@@ -1,21 +1,15 @@
 # AIscreenR 0.5.1.9999
 
 ## Bug fixes
-* `solve_or_guess()` now stops if fewer than two reference raters are given (before, it only gave a warning). With only two raters in total the model is not identified, so a system that solves far less often than the human could be reported as indistinguishable from the human.
-* `solve_or_guess()` now stops if decision labels differ only in capitalization or spaces (e.g., `"Include"` and `"include"`). Before, they were silently fitted as separate classes.
-* `solve_or_guess()` now gives an informative error if an item ID appears more than once or if a rater column contains no decisions.
-* The confidence intervals for the solving probabilities from `solve_or_guess()` are now truncated to the range 0 to 1. Before, they could go above 1 or below 0.
-* `rank_one_diagnostic()` now handles numeric evaluation labels such as 0/1. Before, the guessing probabilities were placed in the wrong columns, which could make the diagnostic reject a model that holds.
-* `solve_or_guess()` and `rank_one_diagnostic()` no longer fail with "system is exactly singular" when a fitted probability reaches exactly 0 or 1 (for example when a rater is always right). The probabilities in the logistic fit are now kept within 1e-10 of 0 and 1.
+* Fixed bugs in `solve_or_guess()`: it no longer fails with "system is exactly singular" or returns 0 for all raters when there are many raters, and confidence intervals for the solving probabilities now stay between 0 and 1.
+* Fixed and improved `rank_one_diagnostic()`: it handles numeric labels such as 0/1, never returns a p-value of 0, returns `p_value = NA` when there are too few raters to test the model, and also returns `Pi` and `Pe`.
 * `report()` now rejects missing, non-scalar, and missing-value formats with a consistent validation error.
 * `screen_errors()` now returns the original object when there are no errors to rescreen.
 * `tabscreen_gpt()` now handles malformed model responses when `token_info = FALSE` without failing while removing token columns.
 * `tabscreen_ollama()` now accepts JSON decisions when tool calls are absent, offers automatic local JSON-schema fallback and explicit `response_format` modes, sends sampling settings under native Ollama `options`, accepts model names without `:latest`, and preserves underlying request errors.
 
 ## Minor improvements
-* `rank_one_diagnostic()` now computes the p-value as `(1 + #{T_boot >= T_obs}) / (B + 1)`, so it is never exactly 0.
-* `rank_one_diagnostic()` now gives a warning and returns `p_value = NA` when the degrees of freedom are 0 or negative, because the test cannot detect misfit in that case.
-* `rank_one_diagnostic()` now also returns the fitted guess distributions (`Pi`) and the chance-agreement baseline (`Pe`).
+* `solve_or_guess()` now checks the input. It stops if the model cannot be identified (fewer than two reference raters, or too few raters rating the same items), on duplicated item IDs, and on labels that differ only in case or spaces. It warns about little overlap between raters and about solving probabilities close to 0 or 1.
 
 # AIscreenR 0.5.1
 

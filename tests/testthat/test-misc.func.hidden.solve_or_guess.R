@@ -75,6 +75,102 @@ test_that(".logistic_fit() gives the same result as before when no probability i
   expect_equal(beta, glm_beta, tolerance = 1e-2)
 })
 
+test_that(".fast_E_step() is correct when the product over many raters is extremely small", {
+  # 81 raters and one item: 28 say label 1, 27 say label 2 and 26 say label 3
+  answers <- rep(1:3, times = c(28, 27, 26))
+  h <- length(answers) - 1
+
+  estep <- .fast_E_step(
+    R0 = answers[1], R_h = matrix(answers[-1], nrow = 1), Z = matrix(1, 1, 1),
+    piY = rep(1/3, 3), piG0 = rep(1/3, 3), piGa = matrix(1/3, h, 3),
+    beta0 = 0, betaList = rep(list(0), h), d = 3, h = h
+  )
+
+  # With a solving probability of 0.5 and uniform guessing, a rater gives the
+  # true label with probability 2/3 and each of the other labels with 1/6
+  matches <- c(28, 27, 26)
+  joint <- 1/3 * (2/3)^matches * (1/6)^(81 - matches)
+  expect_lt(sum(joint), 1e-15) # small enough to have hit the old safeguard
+
+  expect_equal(estep$posteriorYi[1, ], joint / sum(joint))
+  expect_equal(estep$log_lik, log(sum(joint)))
+})
+
+# One row per item; TRUE in `rated` means that the rater rated the item
+overlap_data <- function(...) {
+  blocks <- list(...)
+  raters <- c("ai", "h1", "h2", "h3", "h4")
+  rows <- lapply(blocks, function(b) {
+    m <- matrix(NA_character_, b$n, length(raters), dimnames = list(NULL, raters))
+    m[, b$raters] <- "Include"
+    as.data.frame(m)
+  })
+  dplyr::bind_rows(rows)
+}
+
+test_that(".check_rater_overlap() stops when no item has three ratings", {
+  split <- overlap_data(
+    list(n = 100, raters = c("ai", "h1")),
+    list(n = 100, raters = c("ai", "h2"))
+  )
+
+  expect_error(
+    .check_rater_overlap(split, "ai", c("h1", "h2")),
+    "cannot be compared with 'ai': h1, h2.",
+    fixed = TRUE
+  )
+})
+
+test_that(".check_rater_overlap() names only the raters that are not linked to the system rater", {
+  one_outside <- overlap_data(
+    list(n = 100, raters = c("ai", "h1", "h2")),
+    list(n = 100, raters = c("ai", "h3"))
+  )
+
+  expect_error(
+    .check_rater_overlap(one_outside, "ai", c("h1", "h2", "h3")),
+    "cannot be compared with 'ai': h3.",
+    fixed = TRUE
+  )
+
+  # Three humans who rate items together, but never together with the system rater
+  separate_group <- overlap_data(
+    list(n = 100, raters = c("h1", "h2", "h3")),
+    list(n = 100, raters = c("ai", "h1"))
+  )
+
+  expect_error(
+    .check_rater_overlap(separate_group, "ai", c("h1", "h2", "h3")),
+    "cannot be compared with 'ai': h1, h2, h3.",
+    fixed = TRUE
+  )
+})
+
+test_that(".check_rater_overlap() accepts raters that are linked through other raters", {
+  # h3 and h4 never rate an item together with h1, but are linked to the system through h2
+  chain <- overlap_data(
+    list(n = 60, raters = c("h2", "h3", "h4")),
+    list(n = 60, raters = c("ai", "h1", "h2"))
+  )
+
+  expect_no_error(.check_rater_overlap(chain, "ai", c("h1", "h2", "h3", "h4")))
+})
+
+test_that(".check_rater_overlap() warns when there are few items with three ratings", {
+  few <- overlap_data(
+    list(n = 49, raters = c("ai", "h1", "h2")),
+    list(n = 100, raters = c("ai", "h1"))
+  )
+  expect_warning(
+    .check_rater_overlap(few, "ai", c("h1", "h2")),
+    "for: ai (49), h1 (49), h2 (49).",
+    fixed = TRUE
+  )
+
+  enough <- overlap_data(list(n = 50, raters = c("ai", "h1", "h2")))
+  expect_no_warning(.check_rater_overlap(enough, "ai", c("h1", "h2")))
+})
+
 test_that(".solve_or_guess_fast() returns valid, correctly structured output", {
   fit <- .solve_or_guess_fast(evaluations, system_rater_id = "system", verbose = FALSE)
 

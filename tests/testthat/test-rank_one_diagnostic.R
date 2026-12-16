@@ -17,14 +17,14 @@ test_that("rank_one_diagnostic() returns correctly structured output", {
     stringsAsFactors = FALSE
   )
 
-  fit <- solve_or_guess(
+  fit <- suppressWarnings(solve_or_guess(
     evaluations,
     system_rater_id  = "gpt",
     reference_raters = c("human_1", "human_2", "human_3"),
     B = 5,
     seed = 1,
     progress = FALSE
-  )
+  ))
 
   diag <- rank_one_diagnostic(fit, B = 10, seed = 1, verbose = FALSE)
 
@@ -51,14 +51,14 @@ test_that("rank_one_diagnostic() warns and returns NA p-value when df <= 0", {
     stringsAsFactors = FALSE
   )
 
-  fit <- solve_or_guess(
+  fit <- suppressWarnings(solve_or_guess(
     evaluations,
     system_rater_id  = "gpt",
     reference_raters = c("human_1", "human_2"),
     B = 5,
     seed = 1,
     progress = FALSE
-  )
+  ))
 
   # 3 raters -> 3 pairs, 3 parameters -> df = 0
   expect_warning(
@@ -78,14 +78,14 @@ test_that("rank_one_diagnostic() reads numeric 0/1 labels by name, not position"
     human_3 = c(1, 1, 0, 0, 1, 0, 0, 0, 1, 1)
   )
 
-  fit <- solve_or_guess(
+  fit <- suppressWarnings(solve_or_guess(
     evaluations,
     system_rater_id  = "gpt",
     reference_raters = c("human_1", "human_2", "human_3"),
     B = 5,
     seed = 1,
     progress = FALSE
-  )
+  ))
 
   diag <- rank_one_diagnostic(fit, B = 5, seed = 1, verbose = FALSE)
   Pi <- diag$Pi
@@ -113,14 +113,14 @@ test_that("rank_one_diagnostic() prints progress messages when verbose = TRUE", 
     stringsAsFactors = FALSE
   )
 
-  fit <- solve_or_guess(
+  fit <- suppressWarnings(solve_or_guess(
     evaluations,
     system_rater_id  = "gpt",
     reference_raters = c("human_1", "human_2", "human_3"),
     B = 5,
     seed = 1,
     progress = FALSE
-  )
+  ))
 
   msgs <- testthat::capture_messages(
     rank_one_diagnostic(fit, B = 5, seed = 1, verbose = TRUE)

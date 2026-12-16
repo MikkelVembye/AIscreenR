@@ -31,11 +31,12 @@
 #'    often than that reference rater. The AI is performing better than humans.
 #' }
 #' `p_hat` alone is influenced by how easy/hard the item set happens to be,
-#' which is exactly what the ratio cancels out. Also compare the
-#' `gpt/human` ratios against the `human/human`
-#' pairwise `kappa` values in `pairwise_kappa`. If the AI-human ratios fall
-#' inside the same range as the human-human ones, the AI is behaving like
-#' "one more rater" rather than an outlier.
+#' which is exactly what the ratio cancels out. As a descriptive check, also
+#' look at `pairwise_kappa` and compare the AI-human `kappa` values with the
+#' human-human `kappa` values. If they fall in the same range, the AI is
+#' behaving like "one more rater" rather than an outlier. Do not compare the
+#' ratios with the kappa values, as they are on different scales: two equally
+#' good raters have a ratio of 1, while their kappa can be much lower.
 #'
 #' @param evaluations Either (a) a `data.frame`/`tibble` with one row per item
 #'   (study), containing at least one column with the AI decision and at
@@ -52,7 +53,10 @@
 #' @param reference_raters Character vector naming the column(s) in
 #'   `evaluations` to compare the system rater against. At least two are
 #'   required, because the model cannot be identified from only two raters in
-#'   total. These are typically human raters, coded numerically as `1`
+#'   total. For the same reason, each reference rater must be linked to the
+#'   system rater through items that have been rated by at least three raters,
+#'   so two humans cannot each screen their own half of the items. A warning
+#'   is given if a rater has fewer than 50 such items. These are typically human raters, coded numerically as `1`
 #'   (include) / `0` (exclude); other
 #'   AI raters can also be included here. When `evaluations` is a tabscreen
 #'   result object, these must be the human decision column(s) already
@@ -189,6 +193,8 @@ solve_or_guess <- function(evaluations,
     ))
   }
 
+  .check_rater_overlap(wide, system_rater_id, reference_raters)
+
   if (!is.null(seed)) set.seed(seed)
 
   alpha <- 1 - conf_level
@@ -201,6 +207,18 @@ solve_or_guess <- function(evaluations,
     fit$rater_ability |>
     filter(parameter_id == "intercept") |>
     transmute(rater_id, p_hat = .logit_inv(estimate))
+
+  at_boundary <- abilities$p_hat < 0.01 | abilities$p_hat > 0.99
+  if (any(at_boundary)) {
+    warning(
+      "The estimated solving probability is below 0.01 or above 0.99 for: ",
+      paste(abilities$rater_id[at_boundary], collapse = ", "), ". ",
+      "Such boundary estimates often mean that there is too little data to tell the raters apart, ",
+      "for example because they agree on (almost) all items. ",
+      "Check the data before trusting these estimates or their confidence intervals.",
+      call. = FALSE
+    )
+  }
 
   # Bootstrap the model to get confidence intervals for each rater's solving probability
   message(sprintf("Bootstrapping (B = %d)...", B))

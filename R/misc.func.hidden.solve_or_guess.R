@@ -68,6 +68,58 @@
 }
 
 ############################
+# Check that the raters can be compared (Rohe et al., 2026, Section 4.4)
+############################
+
+.check_rater_overlap <- function(wide, # one row per item, one column per rater, NA = not rated
+                                 system_rater_id,
+                                 reference_raters,
+                                 min_items = 50) {
+
+  rater_cols <- c(system_rater_id, reference_raters)
+  rated <- !is.na(as.matrix(wide[rater_cols]))
+
+  # Only items with at least three ratings help to identify the model. An
+  # item with two ratings has the same problem as having only two raters.
+  shared <- rated[rowSums(rated) >= 3, , drop = FALSE]
+
+  # Every reference rater must be linked to the system rater through such
+  # items, either directly or through other raters.
+  linked <- crossprod(shared + 0) > 0
+  connected <- rater_cols == system_rater_id
+  repeat {
+    grown <- connected | unname(colSums(linked[connected, , drop = FALSE]) > 0)
+    if (identical(grown, connected)) break
+    connected <- grown
+  }
+
+  if (!all(connected)) {
+    stop(
+      "These reference raters cannot be compared with '", system_rater_id, "': ",
+      paste(rater_cols[!connected], collapse = ", "), ". ",
+      "The solve-or-guess model needs items that have been rated by at least three raters, ",
+      "linking each reference rater to the system rater. ",
+      "For example, if two humans each screen their own half of the items, ",
+      "every item has only two ratings. Let the raters screen a shared set of items.",
+      call. = FALSE
+    )
+  }
+
+  n_shared <- colSums(shared)
+  few <- n_shared < min_items
+  if (any(few)) {
+    warning(
+      "Fewer than ", min_items, " items with at least three ratings for: ",
+      paste0(rater_cols[few], " (", n_shared[few], ")", collapse = ", "), ". ",
+      "The solving probabilities and their ratios can be far off with so little overlap.",
+      call. = FALSE
+    )
+  }
+
+  invisible(n_shared)
+}
+
+############################
 # E-step
 ############################
 
@@ -117,17 +169,19 @@
   gammaMat <- matrix(0, nrow = n, ncol = d)
   log_lik <- 0
 
+  # The scores are summed on the log scale. With many raters, the product of
+  # their probabilities becomes so small that it cannot be told apart from 0.
   for (i in 1:n) {
-    numer <- numeric(d)
+    log_numer <- numeric(d)
     for (y in 1:d) {
-      val <- piY[y]
+      val <- log(piY[y])
 
       r0i <- R0[i]
       if (r0i != 0) {
         if (r0i == y) {
-          val <- val * (s0_vec[i] + (1 - s0_vec[i]) * piG0[y])
+          val <- val + log(s0_vec[i] + (1 - s0_vec[i]) * piG0[y])
         } else {
-          val <- val * ((1 - s0_vec[i]) * piG0[r0i])
+          val <- val + log((1 - s0_vec[i]) * piG0[r0i])
         }
       }
 
@@ -135,21 +189,27 @@
         r_ai <- R_h[i, a]
         if (r_ai == 0) next
         if (r_ai == y) {
-          val <- val * (sA_mat[i, a] + (1 - sA_mat[i, a]) * piGa[a, y])
+          val <- val + log(sA_mat[i, a] + (1 - sA_mat[i, a]) * piGa[a, y])
         } else {
-          val <- val * ((1 - sA_mat[i, a]) * piGa[a, r_ai])
+          val <- val + log((1 - sA_mat[i, a]) * piGa[a, r_ai])
         }
       }
-      numer[y] <- val
+      log_numer[y] <- val
     }
 
     # Turn the scores for this item into probabilities that sum to 1, and
-    # add this item's contribution to the overall model fit score.
-    denom <- sum(numer)
-    if (denom < 1e-15) denom <- 1e-15
-
-    gammaMat[i, ] <- numer / denom
-    log_lik <- log_lik + log(denom)
+    # add this item's contribution to the overall model fit score. Subtracting
+    # the largest score first (log-sum-exp) keeps exp() from underflowing.
+    max_log <- max(log_numer)
+    if (is.finite(max_log)) {
+      numer <- exp(log_numer - max_log)
+      gammaMat[i, ] <- numer / sum(numer)
+      log_lik <- log_lik + max_log + log(sum(numer))
+    } else {
+      # No label is possible under the current parameters
+      gammaMat[i, ] <- 0
+      log_lik <- log_lik + log(1e-15)
+    }
   }
 
   # For each rater and item, work out the chance they truly knew the answer

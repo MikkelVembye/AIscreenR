@@ -106,7 +106,7 @@ test_that("confidence intervals for the solving probabilities stay between 0 and
     }
   )
 
-  fit <- suppressMessages(fit_sog(evaluations, B = 2))
+  fit <- suppressWarnings(suppressMessages(fit_sog(evaluations, B = 2)))
   ci <- fit$solving_probabilities
   ci <- ci[match(raters, ci$rater_id), ]
 
@@ -117,6 +117,36 @@ test_that("confidence intervals for the solving probabilities stay between 0 and
   # An interval that is already inside the range is not changed
   q <- unname(stats::quantile(c(0.55, 0.65), c(0.025, 0.975)))
   expect_equal(c(ci$ci_lower[3], ci$ci_upper[3]), 2 * 0.60 - rev(q))
+})
+
+test_that("solve_or_guess() stops when two humans each rate their own half of the items", {
+  split <- evaluations
+  split$human_1[6:10] <- NA
+  split$human_2[1:5] <- NA
+
+  expect_error(fit_sog(split), "cannot be compared with 'gpt': human_1, human_2.", fixed = TRUE)
+})
+
+test_that("solve_or_guess() warns about solving probabilities close to 0 or 1", {
+  raters <- c("gpt", "human_1", "human_2")
+  # Enough items that there is no warning about too little overlap
+  data <- evaluations[rep(1:10, 6), ]
+  data$item_id <- paste0("s", 1:60)
+
+  fit_with <- function(p) {
+    logits <- tibble::tibble(rater_id = raters, parameter_id = "intercept", estimate = stats::qlogis(p))
+    local_mocked_bindings(
+      .solve_or_guess_fast = function(...) list(rater_ability = logits),
+      .nonparametric_bootstrap_solve_or_guess = function(...) {
+        list(bootstrap_rater_ability = dplyr::mutate(logits, bootstrap_iter = 1))
+      }
+    )
+    suppressMessages(fit_sog(data, B = 1))
+  }
+
+  expect_warning(fit_with(c(0.995, 0.70, 0.60)), "below 0.01 or above 0.99 for: gpt.", fixed = TRUE)
+  expect_warning(fit_with(c(0.80, 0.005, 0.999)), "below 0.01 or above 0.99 for: human_1, human_2.", fixed = TRUE)
+  expect_no_warning(fit_with(c(0.98, 0.02, 0.60)))
 })
 
 test_that("solve_or_guess() supports missing decisions and drops them", {
