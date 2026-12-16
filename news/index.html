@@ -46,7 +46,16 @@
 <div class="section level3">
 <h3 id="bug-fixes-0-5-1-9999">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-5-1-9999"></a></h3>
 <ul><li>
+<code><a href="../reference/solve_or_guess.html">solve_or_guess()</a></code> now stops if fewer than two reference raters are given (before, it only gave a warning). With only two raters in total the model is not identified, so a system that solves far less often than the human could be reported as indistinguishable from the human.</li>
+<li>
+<code><a href="../reference/solve_or_guess.html">solve_or_guess()</a></code> now stops if decision labels differ only in capitalization or spaces (e.g., <code>"Include"</code> and <code>"include"</code>). Before, they were silently fitted as separate classes.</li>
+<li>
+<code><a href="../reference/solve_or_guess.html">solve_or_guess()</a></code> now gives an informative error if an item ID appears more than once or if a rater column contains no decisions.</li>
+<li>The confidence intervals for the solving probabilities from <code><a href="../reference/solve_or_guess.html">solve_or_guess()</a></code> are now truncated to the range 0 to 1. Before, they could go above 1 or below 0.</li>
+<li>
 <code><a href="../reference/rank_one_diagnostic.html">rank_one_diagnostic()</a></code> now handles numeric evaluation labels such as 0/1. Before, the guessing probabilities were placed in the wrong columns, which could make the diagnostic reject a model that holds.</li>
+<li>
+<code><a href="../reference/solve_or_guess.html">solve_or_guess()</a></code> and <code><a href="../reference/rank_one_diagnostic.html">rank_one_diagnostic()</a></code> no longer fail with “system is exactly singular” when a fitted probability reaches exactly 0 or 1 (for example when a rater is always right). The probabilities in the logistic fit are now kept within 1e-10 of 0 and 1.</li>
 <li>
 <code><a href="../reference/report.html">report()</a></code> now rejects missing, non-scalar, and missing-value formats with a consistent validation error.</li>
 <li>

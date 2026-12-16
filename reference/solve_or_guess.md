@@ -1,7 +1,7 @@
 # Fit the solve-or-guess model to compare an automated screener against human raters
 
 Fits the solve-or-guess model (Rohe et al., 2026) to a set of raters.
-One automated ("system") rater, such as an AI assistant, and one or more
+One automated ("system") rater, such as an AI assistant, and two or more
 human raters, who each labeled some or all of the same items as
 Include/Exclude (or any other binary/categorical decision). The model
 estimates each rater's solving probability i.e. how often the rater
@@ -50,11 +50,12 @@ solve_or_guess(
 - reference_raters:
 
   Character vector naming the column(s) in `evaluations` to compare the
-  system rater against - typically one or more human raters, coded
-  numerically as `1` (include) / `0` (exclude); other AI raters can also
-  be included here. When `evaluations` is a tabscreen result object,
-  these must be the human decision column(s) already present in that
-  object.
+  system rater against. At least two are required, because the model
+  cannot be identified from only two raters in total. These are
+  typically human raters, coded numerically as `1` (include) / `0`
+  (exclude); other AI raters can also be included here. When
+  `evaluations` is a tabscreen result object, these must be the human
+  decision column(s) already present in that object.
 
 - item_id:
 
@@ -89,7 +90,7 @@ An object of class `"sog"`, a list with elements:
 
 |  |  |  |
 |----|----|----|
-| **solving_probabilities** | `tibble` | `rater_id`, `p_hat`, and bootstrap `ci_lower`/`ci_upper` for each rater. |
+| **solving_probabilities** | `tibble` | `rater_id`, `p_hat`, and bootstrap `ci_lower`/`ci_upper` (truncated to the range 0 to 1) for each rater. |
 | **pairwise_kappa** | `tibble` | observed Cohen's kappa for every rater pair, restricted to items both raters in the pair actually rated (`n_overlap`). |
 | **kappa_ratios** | `tibble` | \\p_system/p_reference\\ for each reference rater, with a bootstrap CI. |
 | **fit** | `list` | the raw solve-or-guess model fit (`rater_ability`, `item_estimates`, `guessing_distribution`, `class_distribution`). |
@@ -119,11 +120,11 @@ as a good number for comparison per reference rater:
   that reference rater. The AI is performing better than humans.
 
 `p_hat` alone is influenced by how easy/hard the item set happens to be,
-which is exactly what the ratio cancels out. With two or more reference
-raters, also compare the `gpt/human` ratios against the `human/human`
-pairwise `kappa` values in `pairwise_kappa`. If the AI-human ratios fall
-inside the same range as the human-human ones, the AI is behaving like
-"one more rater" rather than an outlier.
+which is exactly what the ratio cancels out. Also compare the
+`gpt/human` ratios against the `human/human` pairwise `kappa` values in
+`pairwise_kappa`. If the AI-human ratios fall inside the same range as
+the human-human ones, the AI is behaving like "one more rater" rather
+than an outlier.
 
 ## References
 

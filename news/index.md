@@ -4,10 +4,33 @@
 
 ### Bug fixes
 
+- [`solve_or_guess()`](https://mikkelvembye.github.io/AIscreenR/reference/solve_or_guess.md)
+  now stops if fewer than two reference raters are given (before, it
+  only gave a warning). With only two raters in total the model is not
+  identified, so a system that solves far less often than the human
+  could be reported as indistinguishable from the human.
+- [`solve_or_guess()`](https://mikkelvembye.github.io/AIscreenR/reference/solve_or_guess.md)
+  now stops if decision labels differ only in capitalization or spaces
+  (e.g., `"Include"` and `"include"`). Before, they were silently fitted
+  as separate classes.
+- [`solve_or_guess()`](https://mikkelvembye.github.io/AIscreenR/reference/solve_or_guess.md)
+  now gives an informative error if an item ID appears more than once or
+  if a rater column contains no decisions.
+- The confidence intervals for the solving probabilities from
+  [`solve_or_guess()`](https://mikkelvembye.github.io/AIscreenR/reference/solve_or_guess.md)
+  are now truncated to the range 0 to 1. Before, they could go above 1
+  or below 0.
 - [`rank_one_diagnostic()`](https://mikkelvembye.github.io/AIscreenR/reference/rank_one_diagnostic.md)
   now handles numeric evaluation labels such as 0/1. Before, the
   guessing probabilities were placed in the wrong columns, which could
   make the diagnostic reject a model that holds.
+- [`solve_or_guess()`](https://mikkelvembye.github.io/AIscreenR/reference/solve_or_guess.md)
+  and
+  [`rank_one_diagnostic()`](https://mikkelvembye.github.io/AIscreenR/reference/rank_one_diagnostic.md)
+  no longer fail with “system is exactly singular” when a fitted
+  probability reaches exactly 0 or 1 (for example when a rater is always
+  right). The probabilities in the logistic fit are now kept within
+  1e-10 of 0 and 1.
 - [`report()`](https://mikkelvembye.github.io/AIscreenR/reference/report.md)
   now rejects missing, non-scalar, and missing-value formats with a
   consistent validation error.

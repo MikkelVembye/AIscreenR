@@ -65,6 +65,22 @@ An object of class `"sog_rank_one"`, a list with elements:
 | **Pi** | `matrix` | each rater's fitted guess distribution (rows = raters, columns = answers, rows sum to 1). |
 | **Pe** | `matrix` | the pair-specific chance-agreement baseline used in the rank-one form. |
 
+## A large p-value does not validate the fit
+
+The test can only detect misfit that changes the rank-one structure of
+the agreement rates, and it can have little power even then. For
+example, if some abstracts are so vague that all raters have to guess on
+them, the raters fail together. The agreement rates can still look close
+to rank-one, so the test will often not reject, even though the
+estimated solving probabilities are too high. Mistakes that are shared
+by only two raters can also be hard to detect. A large p-value should
+therefore be read as "no misfit was detected", not as evidence that the
+model holds.
+
+The test needs more rater pairs than raters. When all raters have rated
+overlapping items, this means at least four raters (e.g., one AI and
+three humans).
+
 ## References
 
 Rohe, K., Krauska, A. N., Collins, G., Higgins, J., & Pustejovsky, J.
@@ -75,7 +91,26 @@ heterogeneous human raters. Working paper.
 
 ``` r
 if (FALSE) { # \dontrun{
-fit <- solve_or_guess(evaluations, system_rater_id = "gpt", B = 200)
+# Simulated decisions from one AI and three humans, who each know the
+# right answer for 75% of the studies and otherwise guess
+set.seed(123)
+truth <- sample(c("Include", "Exclude"), 300, replace = TRUE, prob = c(0.3, 0.7))
+rate <- function() {
+  guess <- sample(c("Include", "Exclude"), 300, replace = TRUE, prob = c(0.3, 0.7))
+  ifelse(runif(300) < 0.75, truth, guess)
+}
+evaluations <- data.frame(
+  item_id = paste0("study_", 1:300),
+  gpt = rate(), human1 = rate(), human2 = rate(), human3 = rate()
+)
+
+fit <- solve_or_guess(
+  evaluations,
+  system_rater_id = "gpt",
+  reference_raters = c("human1", "human2", "human3"),
+  B = 50
+)
+
 rank_one_diagnostic(fit, B = 200)
 } # }
 ```
