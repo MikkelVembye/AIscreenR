@@ -31,8 +31,10 @@ automated/system rater's decisions (e.g. \code{"gpt-6-luna"}), coded the same
 way as the human decision column(s).}
 
 \item{reference_raters}{Character vector naming the column(s) in
-\code{evaluations} to compare the system rater against - typically one or more
-human raters, coded numerically as \code{1} (include) / \code{0} (exclude); other
+\code{evaluations} to compare the system rater against. At least two are
+required, because the model cannot be identified from only two raters in
+total. These are typically human raters, coded numerically as \code{1}
+(include) / \code{0} (exclude); other
 AI raters can also be included here. When \code{evaluations} is a tabscreen
 result object, these must be the human decision column(s) already
 present in that object.}
@@ -56,7 +58,7 @@ refits. Default \code{TRUE}.}
 \value{
 An object of class \code{"sog"}, a list with elements:
 \tabular{lll}{
-\bold{solving_probabilities} \tab \code{tibble} \tab \code{rater_id}, \code{p_hat}, and bootstrap \code{ci_lower}/\code{ci_upper} for each rater. \cr
+\bold{solving_probabilities} \tab \code{tibble} \tab \code{rater_id}, \code{p_hat}, and bootstrap \code{ci_lower}/\code{ci_upper} (truncated to the range 0 to 1) for each rater. \cr
 \bold{pairwise_kappa} \tab \code{tibble} \tab observed Cohen's kappa for every rater pair, restricted to items both raters in the pair actually rated (\code{n_overlap}). \cr
 \bold{kappa_ratios} \tab \code{tibble} \tab \eqn{p_system/p_reference}{p_{system}/p_{reference}} for each reference rater, with a bootstrap CI. \cr
 \bold{fit} \tab \code{list} \tab the raw solve-or-guess model fit (\code{rater_ability}, \code{item_estimates}, \code{guessing_distribution}, \code{class_distribution}). \cr
@@ -71,7 +73,7 @@ An object of class \code{"sog"}, a list with elements:
 \description{
 Fits the solve-or-guess model (Rohe et al., 2026) to a set of raters. One
 automated ("system") rater, such as an AI assistant,
-and one or more human raters, who each labeled some or all of the same
+and two or more human raters, who each labeled some or all of the same
 items as Include/Exclude (or any other binary/categorical decision). The
 model estimates each rater's solving probability i.e. how often the rater
 actually recovers the true label rather than guessing. This is done without requiring
@@ -95,8 +97,8 @@ often than that reference rater. The AI is underperforming.
 often than that reference rater. The AI is performing better than humans.
 }
 \code{p_hat} alone is influenced by how easy/hard the item set happens to be,
-which is exactly what the ratio cancels out. With two or more reference
-raters, also compare the \code{gpt/human} ratios against the \code{human/human}
+which is exactly what the ratio cancels out. Also compare the
+\code{gpt/human} ratios against the \code{human/human}
 pairwise \code{kappa} values in \code{pairwise_kappa}. If the AI-human ratios fall
 inside the same range as the human-human ones, the AI is behaving like
 "one more rater" rather than an outlier.

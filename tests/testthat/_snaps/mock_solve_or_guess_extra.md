@@ -9,9 +9,9 @@
 # solve_or_guess() accepts gpt result objects
 
     Code
-      fit <- suppressMessages(solve_or_guess(res, system_rater_id = "gpt-5-nano",
-        reference_raters = "human_code", B = 2, seed = 1, progress = FALSE))
+      solve_or_guess(res, system_rater_id = "gpt-5-nano", reference_raters = "human_code",
+        B = 2, seed = 1, progress = FALSE)
     Condition
-      Warning in `solve_or_guess()`:
-      At least 2 reference raters (3 total) are recommended.
+      Error in `solve_or_guess()`:
+      ! At least 2 different reference raters (3 raters in total) are needed. With only one, the solve-or-guess model is not identified: very different solving probabilities fit the data equally well, so the results would be meaningless.
 

@@ -36,6 +36,13 @@
   for (it in 1:maxit) {
     p <- .logit_inv(Z %*% beta)
 
+    # Keep p away from exactly 0 and 1. When the outcome is (almost) perfectly
+    # predicted, beta grows until p rounds to exactly 1 (this happens for
+    # Z %*% beta above about 37). Then the weight p * (1 - p) is exactly 0, the
+    # Hessian is exactly 0 (also the ridge term below, which is scaled by it), and
+    # solve() stops with "system is exactly singular".
+    p <- pmin(pmax(p, 1e-10), 1 - 1e-10)
+
     # Gradient
     grad <- t(Z) %*% (y - p)
 

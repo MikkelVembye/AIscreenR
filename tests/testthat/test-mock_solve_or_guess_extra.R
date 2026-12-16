@@ -89,16 +89,17 @@ test_that("solve_or_guess() accepts gpt result objects", {
   expect_s3_class(fit, "sog")
 
   fit <- suppressWarnings(solve_or_guess(
-    agg$answer_data_aggregated, system_rater_id = "gpt-5-nano", reference_raters = "human_code",
+    agg$answer_data_aggregated, system_rater_id = "gpt-5-nano", reference_raters = c("human_code", "human_code2"),
     B = 3, seed = 1, progress = FALSE
   ))
   expect_s3_class(fit, "sog")
 
   expect_snapshot(
-    fit <- solve_or_guess(
+    error = TRUE,
+    solve_or_guess(
       res, system_rater_id = "gpt-5-nano", reference_raters = "human_code",
       B = 2, seed = 1, progress = FALSE
-    ) |> suppressMessages()
+    )
   )
 })
 
