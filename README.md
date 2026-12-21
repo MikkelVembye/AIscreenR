@@ -8,7 +8,7 @@
 <!-- badges: start -->
 
 [![R-CMD-check](https://github.com/MikkelVembye/AIscreenR/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/MikkelVembye/AIscreenR/actions/workflows/R-CMD-check.yaml)
-[![Codecov](https://codecov.io/gh/MikkelVembye/AIscreenR/branch/main/graph/badge.svg)](https://codecov.io/gh/MikkelVembye/AIscreenR)
+[![Codecov](https://codecov.io/gh/MikkelVembye/AIscreenR/branch/main/graph/badge.svg)](https://app.codecov.io/gh/MikkelVembye/AIscreenR)
 [![CRAN
 Version](https://www.r-pkg.org/badges/version/AIscreenR)](https://cran.r-project.org/package=AIscreenR)
 [![Monthly
@@ -186,8 +186,7 @@ should be included, `0` if excluded, and `1.1` if uncertain. The example
 is used for tutorial purposes only, and the results should not be used
 to draw conclusions about the accuracy of GPT models for screening. For
 a more thorough evaluation of the accuracy of GPT models for screening,
-see [Vembye et
-al. (2025)](https://doi.org/10.1037/met0000769).
+see [Vembye et al. (2025)](https://doi.org/10.1037/met0000769).
 
 ``` r
 # Subsetting the number of references to speed up the tutorial screening

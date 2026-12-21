@@ -1,4 +1,4 @@
-# AIscreenR 0.5.1.9999
+# AIscreenR 0.5.2
 
 ## Bug fixes
 * `rank_one_diagnostic()` now handles numeric evaluation labels such as 0/1. Before, the guessing probabilities were placed in the wrong columns, which could make the diagnostic reject a model that holds.
@@ -8,6 +8,7 @@
 * `tabscreen_ollama()` now accepts JSON decisions when tool calls are absent, offers automatic local JSON-schema fallback and explicit `response_format` modes, sends sampling settings under native Ollama `options`, accepts model names without `:latest`, and preserves underlying request errors.
 
 ## Minor improvements
+* The main screening vignette now recommends `gpt-6-luna` with one screening per record (`reps = 1`), uses individual decisions throughout the workflow, and no longer links to the removed fine-tuning tutorial.
 * `rank_one_diagnostic()` now computes the p-value as `(1 + #{T_boot >= T_obs}) / (B + 1)`, so it is never exactly 0.
 * `rank_one_diagnostic()` now gives a warning and returns `p_value = NA` when the degrees of freedom are 0 or negative, because the test cannot detect misfit in that case.
 * `rank_one_diagnostic()` now also returns the fitted guess distributions (`Pi`) and the chance-agreement baseline (`Pe`).

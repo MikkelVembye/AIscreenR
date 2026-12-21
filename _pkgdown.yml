@@ -31,8 +31,8 @@ reference:
       - solve_or_guess
       - rank_one_diagnostic
 
-  - title: "Fine tuning"
-    desc: "R functions generate data that can be used for fine tuning of models"
+  - title: "Legacy fine-tuning data helpers"
+    desc: "Data-formatting helpers retained for compatibility; fine-tuned screening is no longer supported."
     contents:
       - create_fine_tune_data
       - save_fine_tune_data
@@ -108,11 +108,6 @@ articles:
     navbar: ~
     contents:
       - articles/generating-disagreement-reports
-
-  - title: Generating fine-tuning data
-    navbar: ~
-    contents:
-      - articles/generating-fine-tune-data
 
   - title: Reading and writing RIS files
     navbar: ~
