@@ -1,7 +1,8 @@
 # AIscreenR 0.5.2
 
 ## Bug fixes
-* `rank_one_diagnostic()` now handles numeric evaluation labels such as 0/1. Before, the guessing probabilities were placed in the wrong columns, which could make the diagnostic reject a model that holds.
+* Fixed bugs in `solve_or_guess()`: it no longer fails with "system is exactly singular" or returns 0 for all raters when there are many raters, and confidence intervals for the solving probabilities now stay between 0 and 1.
+* Fixed and improved `rank_one_diagnostic()`: it handles numeric labels such as 0/1, never returns a p-value of 0, returns `p_value = NA` when there are too few raters to test the model, and also returns `Pi` and `Pe`.
 * `report()` now rejects missing, non-scalar, and missing-value formats with a consistent validation error.
 * `screen_errors()` now returns the original object when there are no errors to rescreen.
 * `tabscreen_gpt()` now handles malformed model responses when `token_info = FALSE` without failing while removing token columns.
@@ -9,9 +10,7 @@
 
 ## Minor improvements
 * The main screening vignette now recommends `gpt-6-luna` with one screening per record (`reps = 1`), uses individual decisions throughout the workflow, and no longer links to the removed fine-tuning tutorial.
-* `rank_one_diagnostic()` now computes the p-value as `(1 + #{T_boot >= T_obs}) / (B + 1)`, so it is never exactly 0.
-* `rank_one_diagnostic()` now gives a warning and returns `p_value = NA` when the degrees of freedom are 0 or negative, because the test cannot detect misfit in that case.
-* `rank_one_diagnostic()` now also returns the fitted guess distributions (`Pi`) and the chance-agreement baseline (`Pe`).
+* `solve_or_guess()` now checks the input. It stops if the model cannot be identified (fewer than two reference raters, or too few raters rating the same items), on duplicated item IDs, and on labels that differ only in case or spaces. It warns about little overlap between raters and about solving probabilities close to 0 or 1.
 
 # AIscreenR 0.5.1
 

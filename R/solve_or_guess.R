@@ -3,7 +3,7 @@
 #' @description
 #' Fits the solve-or-guess model (Rohe et al., 2026) to a set of raters. One
 #' automated ("system") rater, such as an AI assistant,
-#' and one or more human raters, who each labeled some or all of the same
+#' and two or more human raters, who each labeled some or all of the same
 #' items as Include/Exclude (or any other binary/categorical decision). The
 #' model estimates each rater's solving probability i.e. how often the rater
 #' actually recovers the true label rather than guessing. This is done without requiring
@@ -31,11 +31,12 @@
 #'    often than that reference rater. The AI is performing better than humans.
 #' }
 #' `p_hat` alone is influenced by how easy/hard the item set happens to be,
-#' which is exactly what the ratio cancels out. With two or more reference
-#' raters, also compare the `gpt/human` ratios against the `human/human`
-#' pairwise `kappa` values in `pairwise_kappa`. If the AI-human ratios fall
-#' inside the same range as the human-human ones, the AI is behaving like
-#' "one more rater" rather than an outlier.
+#' which is exactly what the ratio cancels out. As a descriptive check, also
+#' look at `pairwise_kappa` and compare the AI-human `kappa` values with the
+#' human-human `kappa` values. If they fall in the same range, the AI is
+#' behaving like "one more rater" rather than an outlier. Do not compare the
+#' ratios with the kappa values, as they are on different scales: two equally
+#' good raters have a ratio of 1, while their kappa can be much lower.
 #'
 #' @param evaluations Either (a) a `data.frame`/`tibble` with one row per item
 #'   (study), containing at least one column with the AI decision and at
@@ -50,8 +51,13 @@
 #'   automated/system rater's decisions (e.g. `"gpt-6-luna"`), coded the same
 #'   way as the human decision column(s).
 #' @param reference_raters Character vector naming the column(s) in
-#'   `evaluations` to compare the system rater against - typically one or more
-#'   human raters, coded numerically as `1` (include) / `0` (exclude); other
+#'   `evaluations` to compare the system rater against. At least two are
+#'   required, because the model cannot be identified from only two raters in
+#'   total. For the same reason, each reference rater must be linked to the
+#'   system rater through items that have been rated by at least three raters,
+#'   so two humans cannot each screen their own half of the items. A warning
+#'   is given if a rater has fewer than 50 such items. These are typically human raters, coded numerically as `1`
+#'   (include) / `0` (exclude); other
 #'   AI raters can also be included here. When `evaluations` is a tabscreen
 #'   result object, these must be the human decision column(s) already
 #'   present in that object.
@@ -69,7 +75,7 @@
 #'
 #' @return An object of class `"sog"`, a list with elements:
 #' \tabular{lll}{
-#'  \bold{solving_probabilities} \tab \code{tibble} \tab \code{rater_id}, \code{p_hat}, and bootstrap \code{ci_lower}/\code{ci_upper} for each rater. \cr
+#'  \bold{solving_probabilities} \tab \code{tibble} \tab \code{rater_id}, \code{p_hat}, and bootstrap \code{ci_lower}/\code{ci_upper} (truncated to the range 0 to 1) for each rater. \cr
 #'  \bold{pairwise_kappa} \tab \code{tibble} \tab observed Cohen's kappa for every rater pair, restricted to items both raters in the pair actually rated (\code{n_overlap}). \cr
 #'  \bold{kappa_ratios} \tab \code{tibble} \tab \eqn{p_system/p_reference}{p_{system}/p_{reference}} for each reference rater, with a bootstrap CI. \cr
 #'  \bold{fit} \tab \code{list} \tab the raw solve-or-guess model fit (\code{rater_ability}, \code{item_estimates}, \code{guessing_distribution}, \code{class_distribution}). \cr
@@ -133,8 +139,10 @@ solve_or_guess <- function(evaluations,
   if (system_rater_id %in% reference_raters) {
     stop("`system_rater_id` must not also appear in `reference_raters`.")
   }
-  if (length(reference_raters) < 2) {
-    warning("At least 2 reference raters (3 total) are recommended.")
+  if (length(unique(reference_raters)) < 2) {
+    stop("At least 2 different reference raters (3 raters in total) are needed. ",
+         "With only one, the solve-or-guess model is not identified: very different ",
+         "solving probabilities fit the data equally well, so the results would be meaningless.")
   }
 
   if (is_gpt(evaluations) || is_gpt_tbl(evaluations) || is_gpt_agg_tbl(evaluations)) {
@@ -154,10 +162,38 @@ solve_or_guess <- function(evaluations,
   names(wide)[names(wide) == item_id] <- "item_id"
   wide$item_id <- as.character(wide$item_id)
 
+  duplicated_ids <- unique(wide$item_id[duplicated(wide$item_id)])
+  if (length(duplicated_ids) > 0) {
+    stop(sprintf(
+      "`evaluations` must have one row per item, but these item IDs appear more than once: %s",
+      paste(utils::head(duplicated_ids, 5), collapse = ", ")
+    ))
+  }
+
   long_evaluations <-
     wide |>
     tidyr::pivot_longer(cols = all_of(rater_cols), names_to = "rater_id", values_to = "evaluation") |>
     filter(!is.na(evaluation))
+
+  # A column with only NA would silently leave fewer raters than required
+  empty_raters <- setdiff(rater_cols, long_evaluations$rater_id)
+  if (length(empty_raters) > 0) {
+    stop(sprintf("These rater column(s) contain no decisions: %s", paste(empty_raters, collapse = ", ")))
+  }
+
+  # Labels that differ only in case or surrounding spaces are almost surely
+  # typos, and would otherwise be fitted as separate classes
+  labels <- unique(as.character(long_evaluations$evaluation))
+  label_keys <- tolower(trimws(labels))
+  clashing <- labels[label_keys %in% label_keys[duplicated(label_keys)]]
+  if (length(clashing) > 0) {
+    stop(sprintf(
+      "Some decision labels differ only in capitalization or spaces: %s. Please code each decision in one way.",
+      paste0('"', sort(clashing), '"', collapse = ", ")
+    ))
+  }
+
+  .check_rater_overlap(wide, system_rater_id, reference_raters)
 
   if (!is.null(seed)) set.seed(seed)
 
@@ -171,6 +207,18 @@ solve_or_guess <- function(evaluations,
     fit$rater_ability |>
     filter(parameter_id == "intercept") |>
     transmute(rater_id, p_hat = .logit_inv(estimate))
+
+  at_boundary <- abilities$p_hat < 0.01 | abilities$p_hat > 0.99
+  if (any(at_boundary)) {
+    warning(
+      "The estimated solving probability is below 0.01 or above 0.99 for: ",
+      paste(abilities$rater_id[at_boundary], collapse = ", "), ". ",
+      "Such boundary estimates often mean that there is too little data to tell the raters apart, ",
+      "for example because they agree on (almost) all items. ",
+      "Check the data before trusting these estimates or their confidence intervals.",
+      call. = FALSE
+    )
+  }
 
   # Bootstrap the model to get confidence intervals for each rater's solving probability
   message(sprintf("Bootstrapping (B = %d)...", B))
@@ -187,7 +235,10 @@ solve_or_guess <- function(evaluations,
 
   # Basic (pivotal) bootstrap CI: 2*p_hat - bootstrap quantile, which has
   # better coverage than the plain percentile interval when the bootstrap
-  # distribution of p is skewed (Rohe et al., 2026).
+  # distribution of p is skewed (Rohe et al., 2026). This interval can reach
+  # outside [0, 1], so it is truncated to that range below. (Computing it on
+  # the logit scale instead does not work well: replicates with p close to 1
+  # give huge logits, which can stretch the interval all the way down to 0.)
   ci <-
     boot_p |>
     summarise(
@@ -199,7 +250,10 @@ solve_or_guess <- function(evaluations,
   solving_probabilities <-
     abilities |>
     left_join(ci, by = "rater_id") |>
-    mutate(ci_lower = 2 * p_hat - q_upper, ci_upper = 2 * p_hat - q_lower) |>
+    mutate(
+      ci_lower = pmax(2 * p_hat - q_upper, 0),
+      ci_upper = pmin(2 * p_hat - q_lower, 1)
+    ) |>
     select(rater_id, p_hat, ci_lower, ci_upper) |>
     arrange(desc(p_hat))
 
