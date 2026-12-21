@@ -11,11 +11,6 @@
 - [Generating Disagreement
   Reports](https://mikkelvembye.github.io/AIscreenR/articles/generating-disagreement-reports.md):
 
-### Generating fine-tuning data
-
-- [Fine-Tuning
-  Models](https://mikkelvembye.github.io/AIscreenR/articles/generating-fine-tune-data.md):
-
 ### Reading and writing RIS files
 
 - [Reading and Writing RIS

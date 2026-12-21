@@ -54,9 +54,10 @@ R functions to analyze agreement between humans and GPT
 - [`rank_one_diagnostic()`](https://mikkelvembye.github.io/AIscreenR/reference/rank_one_diagnostic.md)
   : Rank-one diagnostic for a solve-or-guess fit
 
-## Fine tuning
+## Legacy fine-tuning data helpers
 
-R functions generate data that can be used for fine tuning of models
+Data-formatting helpers retained for compatibility; fine-tuned screening
+is no longer supported.
 
 - [`create_fine_tune_data()`](https://mikkelvembye.github.io/AIscreenR/reference/create_fine_tune_data.md)
   : Function to generate dataset to be used for fine-tuning models

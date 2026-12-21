@@ -1,6 +1,6 @@
 # Changelog
 
-## AIscreenR 0.5.1.9999
+## AIscreenR 0.5.2
 
 ### Bug fixes
 
@@ -31,6 +31,10 @@
 
 ### Minor improvements
 
+- The main screening vignette now recommends `gpt-6-luna` with one
+  screening per record (`reps = 1`), uses individual decisions
+  throughout the workflow, and no longer links to the removed
+  fine-tuning tutorial.
 - [`solve_or_guess()`](https://mikkelvembye.github.io/AIscreenR/reference/solve_or_guess.md)
   now checks the input. It stops if the model cannot be identified
   (fewer than two reference raters, or too few raters rating the same

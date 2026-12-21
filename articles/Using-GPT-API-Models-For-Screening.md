@@ -1,23 +1,38 @@
 # Using OpenAI’s GPT API models for Title and Abstract Screening in Systematic Reviews
 
-**Important note**
-
-*Always remember that title and abstract screeening with GPT API models
-can be case sensitive. Therefore, see [Vembye, Christensen, Mølgaard, &
-Schytt](https://psycnet.apa.org/record/2026-37236-001)
-([2025](#ref-vembye_generative_2025)) for an overview of how and when
-GPT API models can be used for title and abstract (TAB) screening (find
-the article record of Vembye et al. 2025
-[here](https://psycnet.apa.org/record/2026-37236-001)). Our most recent
-results suggest that the `gpt-4o-mini` is an effective model for
-screening titles and abstracts with performances in many cases on par
-with the `gpt-4` and `gpt-5` models. This is a very cheap model (200
-times cheaper than `gpt-4`). Therefore, to reduce costs, we
-recommendation always testing the performance of `gpt-4o-mini` before
-considering other models. Prompting `gpt-5` models can be different from
-`gpt-4` models. Therefore, see the [comparistion of
-model](https://mikkelvembye.github.io/AIscreenR/articles/comparing-reasoning-models.html)
-article on the AIscreenR webpage for guidance.*
+> **Important note**
+>
+> Title and abstract screening with GPT API models is task-dependent. We
+> recommend starting with `gpt-6-luna`, the default model in AIscreenR,
+> and evaluating its performance against human screening decisions on a
+> representative test dataset before conducting the full screening.
+> GPT-4 and GPT-3.5 models are no longer supported by the package. See
+> [Vembye, Christensen, Mølgaard, &
+> Schytt](https://psycnet.apa.org/record/2026-37236-001)
+> ([2025](#ref-vembye_generative_2025)) for guidance on how and when GPT
+> models can be used for title and abstract screening. The [historical
+> model
+> comparison](https://mikkelvembye.github.io/AIscreenR/articles/comparing-reasoning-models.html)
+> illustrates earlier results; it does not evaluate `gpt-6-luna`.
+>
+> By design, AIscreenR’s API-based screening functions are
+> **overinclusive** by default. To improve recall and reduce the risk of
+> missing eligible studies, they allow the model to flag uncertain
+> records (`1.1`) for further review. Set `overinclusive = FALSE` to
+> require a binary decision: include (`1`) or exclude (`0`). This
+> setting applies only to the default function-calling setup.
+>
+> You can follow the same screening procedure with AIscreenR’s other
+> API-based screening functions, including
+> [`tabscreen_claude()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_claude.md),
+> [`tabscreen_gemini()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_gemini.md),
+> [`tabscreen_groq()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_groq.md),
+> and
+> [`tabscreen_mistral()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_mistral.md).
+> For instructions on screening locally, see [Title/Abstract Screening
+> with Local Ollama
+> Models](https://mikkelvembye.github.io/AIscreenR/articles/screening-ollama.html)
+> under **Articles** on the package website.
 
 ## Introduction
 
@@ -50,12 +65,10 @@ certain advantages:
     the ChatGPT interface, as screening can be performed in parallel. In
     theory, you can screen 30,000 titles and abstracts per minute.
 3.  It eases model comparison.
-4.  Consistency between the GPT answer for the same title and abstract
-    can be easily tested. You can also conduct multiple screenings and
-    make inclusion judgments based on how often a study is included
-    across a set number of screenings.
-5.  When using the `gpt-4o-mini`, it is often cheaper than subscribing
-    to ChatGPT plus.
+4.  Model decisions can be recorded alongside human screening decisions,
+    making disagreements easier to identify and review.
+5.  API usage makes it possible to estimate screening costs for your
+    selected model and dataset before conducting the full screening.
 6.  Research suggest that GPT API models and the ChatGPT yield notably
     different screening performance, with the latter proving
     insufficient as an independent second screener.
@@ -63,12 +76,9 @@ certain advantages:
 That said, we would also like to emphasize that screening with the GPT
 API models should be conducted carefully and always be assisted by
 humans (human-in-the-loop). Consequently, we do not recommend to use the
-a GPT API model as a single screener, unless this an absolutely final
-solution. When using a GPT API model as the second screener, we also
-recommend completing the human screening before uploading RIS file(s) to
-R. This allows for immediate comparison once the GPT screening is
-complete and ensures humans are then not impacted/biased by the GPT
-decision.
+a GPT API model as a single screener, unless this approach is also
+supported by machine learning classifier techniques as well (see
+[here](https://mbye.netlify.app/files/ai-ml-screening.pdf)).
 
 ## Get Started
 
@@ -99,9 +109,9 @@ At this stage, we expect that you have a collection of RIS files
 containing titles and abstracts for the references you wish to screen.
 You can obtain RIS files in several ways: directly from the research
 databases, a Google Scholar search; or by exported them from your
-reference management tool, such as EndNote, Mendeley, and RefMan.
-Alternatively, you can export RIS files from systematic software tools
-such as [EPPI-reviewer](https://eppi.ioe.ac.uk/cms/er4/),
+reference management tool, such as Zotero, EndNote, Mendeley, and
+RefMan. Alternatively, you can export RIS files from systematic software
+tools such as [EPPI-reviewer](https://eppi.ioe.ac.uk/cms/er4/),
 [Covidence](https://www.covidence.org/),
 [MetaReviewer](https://www.metareviewer.org/),
 [`revtools`](http://www.eshackathon.org/revtools/) ([Westgate,
@@ -116,8 +126,8 @@ if they are missing.
 
 ### Load relevant R packages
 
-To get started, we first load all R package needed to construct and run
-the screening.
+To get started, we first (install and) load all R package needed to
+construct and run the screening.
 
 ``` r
 
@@ -215,29 +225,27 @@ ris_dat_incl
 Now that we have loaded our reference data, we can construct the test
 data by randomly sampling 150 irrelevant records (as suggested in
 [Vembye et al., 2025](#ref-vembye_generative_2025)) and 50 relevant
-records that include both a title and an abstract. For this purpose we
-use
-[`sample_references()`](https://mikkelvembye.github.io/AIscreenR/reference/sample_references.md).
-Again, this is for illustration purposes only, as you may not yet have
-access to 50 relevant records at this stage of screening. We recommend
-identifying at least 10 relevant references before constructing the test
-data. As further described in Vembye et al.
+records that include both a title and an abstract. Again, this is for
+illustration purposes only, as you may not yet have access to 50
+relevant records at this stage of screening. We recommend identifying at
+least 10 relevant references before constructing the test data. As
+further described in Vembye et al.
 ([2025](#ref-vembye_generative_2025)), we remove all records without
 abstracts, as these can distort the accuracy of the screening.
 
 ``` r
 
-set.seed(09042024)
+set.seed(21122026)
 
 excl_sample <- 
   ris_dat_excl |> 
   filter(!is.na(abstract)) |> 
-  sample_references(150)
+  slice_sample(150)
 
 incl_sample <- 
   ris_dat_incl |> 
   filter(!is.na(abstract)) |> 
-  sample_references(50)
+  slice_sample(50)
 
 test_dat <- 
   bind_rows(excl_sample, incl_sample) |> 
@@ -288,15 +296,19 @@ then create a new secret key (see Figure 1 below).
  
 
 Once you have generated your secret API key, remember to store it
-safely, as you will not be able to view it again. **NOTE:** *If you lose
-your API key, you can simply generate a new one*.
+safely, as you will not be able to view it again.
+
+> **Important**
+>
+> If you lose your API key, you can simply generate a new one.
 
 ### Manage your API key in R
 
-**NOTE:** *If you have already added your API key, as prescribed in the
-[ELLMER R
-package](https://ellmer.tidyverse.org/reference/chat_openai.html), you
-can skip this step.*
+> **Note**
+>
+> If you have already added your API key, as prescribed in the [ELLMER R
+> package](https://ellmer.tidyverse.org/reference/chat_openai.html), you
+> can skip this step.
 
 After retrieving your API key, you could theoretically add it directly
 to the `AIscreenR` functions via the `api_key` argument. However, this
@@ -365,6 +377,14 @@ package.  
 
 ## Prompting in R
 
+> **Tip: AI-assisted prompt optimization**
+>
+> Consider asking an AI to draft your screening prompt, evaluate
+> candidate versions, and iteratively refine the wording against your
+> eligibility criteria. For related recent research on AI-assisted
+> evidence synthesis, see [Mehr et al. (2026), *Improving Evidence
+> Synthesis with Artificial Intelligence*](https://osf.io/6d2wm_v1).
+
 The next step involves writing one or more prompts to be used for
 screening. This can be done in several ways. You can either write your
 prompt directly in R, as illustrated below:
@@ -404,6 +424,15 @@ prompt <-
 
 ## Run the Test Screening
 
+> **Note: Screening examples**
+>
+> All screening examples below use `gpt-6-luna` with `reps = 1`: each
+> title and abstract is screened once per call. This refers to the
+> number of model runs, not the number of human reviewers; the model
+> should still be evaluated as a second screener alongside human review.
+> Run the examples on your own test data to obtain decisions, costs, and
+> performance measures.
+
 Now we are actually ready to conduct the title and abstract screening
 with
 [`tabscreen_gpt()`](https://mikkelvembye.github.io/AIscreenR/reference/tabscreen_gpt.tools_responses.md).
@@ -419,18 +448,15 @@ running, one needs to specify the following information:
 Optional
 
 5.  The variable name of the variable containing the study IDs.
-6.  The number of screenings you want to run with the given model
-    (Default is `1` but with cheap models it can be advantageous to
-    conduct multiple screenings and make inclusion judgments based on
-    how many times a study has been included across the given number of
-    screenings).
+6.  The number of screenings per record. We explicitly set `reps = 1`
+    throughout this vignette, which is also the default.
 7.  Set the request per minutes.
 
 ``` r
 
 # Gets information about whether you have access to a given model and 
 # how many requests per minutes you are allow to send. 
-models_rpm <- rate_limits_per_minute("gpt-4o-mini")
+models_rpm <- rate_limits_per_minute("gpt-6-luna")
 
 # Set parallel plan
 plan(multisession) 
@@ -442,53 +468,42 @@ result_object <-
     studyid = studyid, # Name of variable containing study IDs
     title = title, # Name of variable containing titles
     abstract = abstract, # Name of variable containing abstracts
-    model = "gpt-4o-mini", # Model choice
-    reps = 10, # Using multiple screenings with the cheap gpt-4o-mini model
+    model = "gpt-6-luna", # Recommended model
+    reps = 1, # Screen each title and abstract once
     rpm = models_rpm$requests_per_minute # Requests per minutes retrieved from the above object
   )
-#> * The approximate price of the current (simple) screening will be around $0.2237.
-#> Progress: ───────────────────────────────────────────────────────────────── 100%
 
 # Back to the sequential plan
 plan(sequential)
 ```
 
-We have now conducted the test screening and can get the raw results as
-below.
+With `reps = 1`, individual decisions are stored in `answer_data`; there
+is no `answer_data_aggregated` component. Inspect the model’s decision
+alongside the human decision as follows. `decision_gpt` contains the
+returned decision code, while `decision_binary` is 1 for inclusion
+(including uncertain decisions under the default overinclusive setup)
+and 0 for exclusion. A missing binary decision indicates a failed or
+invalid response, not an exclusion.
 
 ``` r
 
-# The print output when calling the result object
+# Print the result summary
 result_object
-#> 
-#> Find the final result dataset via result_object$answer_data_aggregated
 
-result_object$answer_data_aggregated |> 
-  select(author, human_code, final_decision_gpt, final_decision_gpt_num)
-#> # A tibble: 200 × 4
-#>   author                                       human_code final_decision_gpt final_decision_gpt_num
-#>   <chr>                                             <dbl> <chr>                               <dbl>
-#> 1 Lara Elvira and Mart<c3><ad>n-Mar<c3><ad>a …          0 Exclude                                 0
-#> 2 Matsumoto Manabu                                      0 Exclude                                 0
-#> 3 Jordan Ann                                            0 Exclude                                 0
-#> 4 Antonova E and Hamid A and Wright B and Kum…          0 Exclude                                 0
-#> 5 Iafusco Dario                                         0 Exclude                                 0
-#> 6 Farrell L J and Barrett P M and Claassens S           0 Include                                 1
-#> 7 Rasalingam G and Rajalingam A and Chandrada…          0 Exclude                                 0
-#> 8 Chappel J N and DuPont R L                            0 Exclude                                 0
-#> 9 Waldrop Deborah P                                     0 Exclude                                 0
-#>10 Ioana-Eva C<c4><83>dariu and Rad Dana                 0 Exclude                                 0
-#># ℹ 190 more rows
-#># ℹ Use `print(n = ...)` to see more rows
+result_object$answer_data |>
+  select(author, human_code, decision_gpt, decision_binary) |>
+  head()
 ```
 
 ### Screen failed requests
 
-It may happen that you experience that some of your screening requests
-failed for some transient reasons, such as server overload or other
-issues. To recover these failed requests, you can use
-[`screen_errors()`](https://mikkelvembye.github.io/AIscreenR/reference/screen_errors.md),
-as shown below.
+Some requests may fail for transient reasons, such as server overload.
+Use
+[`screen_errors()`](https://mikkelvembye.github.io/AIscreenR/reference/screen_errors.md)
+to retry only the failed requests. This does not add replicate
+screenings for successful records. If any requests remain unresolved,
+inspect `error_data` and resolve them before interpreting performance or
+exporting the final screening decisions.
 
 ``` r
 
@@ -499,9 +514,8 @@ result_object <-
 
 ## Analyze Screening
 
-We have now completed the test screening and want to assess whether it
-is viable to use the `gpt-4o-mini` model as our second screener. For the
-purpose, we can use
+We can now assess whether `gpt-6-luna` is suitable as a second screener
+for the review using
 [`screen_analyzer()`](https://mikkelvembye.github.io/AIscreenR/reference/screen_analyzer.md).
 
 ``` r
@@ -511,11 +525,13 @@ screen_performance <-
   screen_analyzer(human_decision = human_code) # state the name of the variable containing the human decision. 
 
 screen_performance
-#> # A tibble: 1 × 9
-#>   promptid model        reps top_p p_agreement recall specificity incl_p criteria                             
-#>      <int> <chr>       <int> <dbl>       <dbl>  <dbl>       <dbl>  <dbl> <chr>                      
-#>1        1 gpt-4o-mini    10     1        0.97   0.92       0.987    0.4 Studies have been included in at least 40% of the 10 screenings.
 ```
+
+The returned summary compares the single model decision for each record
+with the human decision. Inspect agreement, recall, specificity, and the
+numbers of screened and missing records. These measures must be
+calculated from your own results; they are not established by choosing a
+particular model.
 
 ### Assess results via a benchmark scheme
 
@@ -530,61 +546,33 @@ high-quality reviews. This scheme is presented in Figure 5.
 
 *Figure 5 - Generic benchmark scheme from Vembye et al. (2025)*
 
-By using this benchmark scheme, we see that the `gpt-4o-mini` model
-performs on least on par with typical human screening performance.
-Therefore, the benchmark scheme suggests that the model is suitable as a
-full second screener for the review.
-
-### Make judgments over multiple screenings
-
-Since we have conducted multiple (i.e., 10) screenings with the
-`gpt-4o-mini` model, we can adjust our inclusion decision based on the
-number of times a study record has been included across these 10
-screenings. To obtain this information, you can use the following code:
-
-``` r
-
-incl_dist <- attr(screen_performance, "p_incl_data")
-incl_dist |> select(model, recall, specificity, criteria)
-#> # A tibble: 10 × 4
-#>   model       recall specificity criteria                                                        
-#>   <chr>        <dbl>       <dbl> <chr>                                                           
-#> 1 gpt-4o-mini   0.96       0.987 Studies have been included in at least 10% of the 10 screenings.
-#> 2 gpt-4o-mini   0.96       0.987 Studies have been included in at least 20% of the 10 screenings.
-#> 3 gpt-4o-mini   0.94       0.987 Studies have been included in at least 30% of the 10 screenings.
-#> 4 gpt-4o-mini   0.92       0.987 Studies have been included in at least 40% of the 10 screenings.
-#> 5 gpt-4o-mini   0.92       0.987 Studies have been included in at least 50% of the 10 screenings.
-#> 6 gpt-4o-mini   0.92       0.987 Studies have been included in at least 60% of the 10 screenings.
-#> 7 gpt-4o-mini   0.92       0.987 Studies have been included in at least 70% of the 10 screenings.
-#> 8 gpt-4o-mini   0.88       0.987 Studies have been included in at least 80% of the 10 screenings.
-#> 9 gpt-4o-mini   0.84       0.987 Studies have been included in at least 90% of the 10 screenings.
-#>10 gpt-4o-mini   0.74       0.987 Studies have been included in all of the 10 screenings.   
-```
-
-From these results, it appears that we can increase the model’s recall
-if we include a record when it has been included in at least 1 of out of
-the 10 screenings. In this case, we would not lose anything by doing so,
-since the specificity measure is rarely affected by this change.
+Compare your test-set recall and specificity with the benchmark scheme
+before deciding whether the model is suitable as a second screener. With
+one screening per record, each record has a single decision: no
+proportion-of-inclusion threshold or aggregation across repeated model
+runs is needed.
 
 ## Check and Resolve Disagreements
 
-Even though, the `gpt-4o-mini` model yielded a highly acceptable
-screening performance, it is useful to assess the reasons for
-disagreements between the human reviewers and the GPT model. This
-information can help refine your prompt(s), especially if it appears
-that the GPT model is misinterpreting certain concepts.
+Even when overall screening performance is acceptable, assess the
+reasons for disagreements between human reviewers and `gpt-6-luna`. This
+can help refine your prompts, especially if the model appears to
+misinterpret important concepts.
 
 ### Get detailed descriptions for disagreement records
 
-To get detailed descriptions of GPT’s reasons for exclusion
-(alternatively inclusion), you can set `decision_description = TRUE` and
-run the screening again, as shown below.
+To investigate disagreements, select records where the single model
+decision differs from the human decision. The example below includes
+both human-included/model-excluded and human-excluded/model-included
+records. You can request a detailed description for each selected record
+in a separate diagnostic call using `decision_description = TRUE` and
+`reps = 1`. Skip this call if there are no disagreements.
 
 ``` r
 
 disagree_dat <- 
-  result_object$answer_data_aggregated |> 
-  filter(human_code == 1, final_decision_gpt_num == 0, incl_p == 0)
+  result_object$answer_data |>
+  filter(!is.na(decision_binary), human_code != decision_binary)
 
 plan(multisession)
 
@@ -595,79 +583,36 @@ result_object_detail <-
     studyid = studyid, 
     title = title, 
     abstract = abstract, 
-    model = "gpt-4o-mini", 
+    model = "gpt-6-luna",
+    reps = 1, # One diagnostic response per disagreement record
     rpm = models_rpm$requests_per_minute,
     decision_description = TRUE # Get detailed screening decisions
   )
-#> * The approximate price of the current (simple) screening will be around $0.0002.
-#> * Be aware that getting descriptive, detailed responses will substantially 
-#> increase the prize of the screening relative to the noted approximate prize.
-#> Progress: ───────────────────────────────────────────────────────────────── 100%
 
 plan(sequential)
 ```
 
-For now, we recommend obtaining detailed descriptions only for records
-where there is disagreement between the human reviewers and GPT, as this
-can significantly increase the screening cost. However, with the
-`gpt-4o-mini` model, the additional cost may be less substantial.
+We recommend obtaining detailed descriptions primarily for records where
+human reviewers and the model disagree, because generating descriptions
+increases the output length and can increase screening costs.
 
-#### Example of detailed answer
+#### Inspect detailed answers
 
-Here is an example of an abstract that was included by the human
-reviewers and excluded by GPT.
-
-``` r
-
-# Example of abstract included by the human and excluded by gpt-4o-mini
-result_object_detail$answer_data$abstract[1]
-#> [1] "Introduction: Many universal school-based preventative intervention trials 
-#> for anxiety have been conducted in Western countries. This pilot study examined 
-#> the efficacy and acceptability of a school-based, universal preventative program 
-#> for anxiety among children aged 8<e2><80><93>9 years in Japan. The program was 
-#> based on cognitive-behavioral therapy (CBT) and was informed by similar universal 
-#> programs (i.e., the Fun FRIENDS program; Barrett, 2007a, 2007b). Methods: Seventy-four 
-#> children from a single school were allocated to an intervention or control group. 
-#> The intervention comprised 10 CBT sessions, and assessments were conducted before 
-#> and after the program. The primary outcome measure was the Spence Children's Anxiety Scale (SCAS)
-#> as children's self-report. Secondary outcome measures were the Depression Self-Rating 
-#> Scale for Children (DSRS-C), Children's Hope Scale (Hope), 
-#> Spence Children's Anxiety Scale-Parent Version (SCAS-P), and Strengths 
-#> and Difficulties Questionnaire-Parent Version (SDQ-P). Results:  The SCAS as the 
-#> primary outcome showed no significant differences between the two groups.
-#> In addition, DSRS-C, Hope and SDQ-P also showed no significant differences. 
-#> SCAS-P in the intervention group showed significant decrease compared to those 
-#> in the control group. Conclusion: The results of this trial study suggest that 
-#> a school-based universal preventative  program for anxiety may have no significant 
-#> effects on 8<e2><80><93>9-year-old children. 
-#> (PsycInfo Database Record (c) 2022 APA, all rights reserved)"
-```
-
-and this is GPT’s detailed response.
+Inspect the human decision, model decision, and explanation together.
+These descriptions are model-generated explanations, not independent
+evidence that the model’s decision is correct.
 
 ``` r
 
-# Example of explanation for exclusion 
-# Seems reasonable why the records was thrown out by gpt.
-result_object_detail$answer_data$detailed_description[1]
-#> [1] "The study does not focus on the FRIENDS preventive programme; instead, 
-#> it evaluates a different school-based CBT intervention and references 
-#> the Fun FRIENDS program without investigating its effects directly. 
-#> Additionally, it assesses a general anxiety intervention rather than 
-#> specifically measuring the FRIENDS programme's effectiveness."
+result_object_detail$answer_data |>
+  select(studyid, title, abstract, human_code, decision_binary, detailed_description) |>
+  head()
 ```
 
-As can be seen from this answer, it is reasonable why the title and
-abstract has not been included by GPT since it is stated in the abstract
-that the intervention was only informed by the Fun Friends program but
-is distinct from it. Although, this is not a clear-cut example, it
-highlights the importance of ensuring that a low recall measure is not
-driven by insufficient human screening.
-
-*NOTE*: When re-screening disagreements, it may happen (due to
-uncertainty in the models) that some near-included studies will be
-included, even though they were excluded in the initial screening. These
-studies could just be added to the pool of included studies.
+The diagnostic response may differ from the initial screening decision.
+Keep the original test-screening result for benchmarking, document the
+follow-up response separately, and resolve disagreements through human
+review rather than automatically replacing the original decision.
 
 ## Approximate Price of Full-Scale Screening
 
@@ -691,33 +636,28 @@ app_obj <-
     studyid = studyid, 
     title = title, 
     abstract = abstract, 
-    model = c("gpt-4o-mini", "gpt-4"), # To compare model prizes
-    reps = c(10, 1)
+    model = "gpt-6-luna",
+    reps = 1 # Estimate one screening per record
   )
 
 app_obj
-#> The approximate price of the (simple) screening will be around $64.1443.
 
 app_obj$price_dollar
-#> [1] 64.1443
 app_obj$price_data
-#> # A tibble: 2 × 6
-#>   prompt   model       iterations input_price_dollar output_price_dollar total_price_dollar
-#>   <chr>    <chr>            <dbl>              <dbl>               <dbl>              <dbl>
-#> 1 Prompt 1 gpt-4o-mini         10               2.99               0.111               3.11
-#> 2 Prompt 1 gpt-4                1              59.9                1.11               61.0  
 ```
 
-When examining the price, it becomes clear why prioritizing the use of
-`gpt-4o-mini` is beneficial. You could conduct 100 screenings with the
-`gpt-4o-mini` model, and it would still cost only half as much as using
-`gpt-4`.
+Use the returned estimate to budget for one screening per record. Costs
+depend on the model, prompt and abstract lengths, reasoning settings,
+and output length. Additional diagnostic requests for disagreements are
+separate costs. Estimates are not a guarantee of the final API charge,
+and old prices should not be reused for `gpt-6-luna`.
 
 ## Conduct the Full Screening
 
-You are now ready to run the full screening! In this example, you can do
-so by substituting `test_dat` with `all_dat` in the code used to screen
-the test data, as shown below
+Once the model and prompt have been evaluated on the test dataset, apply
+the same setup to `all_dat`, again with `reps = 1`. Store the
+full-screening results in a separate object so that the test-screening
+results remain available for reference.
 
 ``` r
 
@@ -726,22 +666,23 @@ plan(multisession)
 
 
 # NOT RUN
-result_object <- 
+full_result_object <-
   tabscreen_gpt(
     data = all_dat, # RIS file data created above 
     prompt = prompt, # The prompt made above
     studyid = studyid, # Name of variable containing study IDs
     title = title, # Name of variable containing titles
     abstract = abstract, # Name of variable containing abstracts
-    model = "gpt-4o-mini", # Model choice
-    reps = 10, # Using multiple screenings with the cheap gpt-4o-mini model
+    model = "gpt-6-luna", # Recommended model
+    reps = 1, # Screen each title and abstract once
     rpm = models_rpm$requests_per_minute # Requests per minutes retrieved from the above object
   )
-#> * The approximate price of the current (simple) screening will be around $0.2237.
-#> Progress: ───────────────────────────────────────────────────────────────── 100%
 
 # Back to the sequential plan
 plan(sequential)
+
+# Retry failed requests, if any, without repeating successful screenings
+full_result_object <- screen_errors(full_result_object)
 ```
 
 To steer the screening process when dealing with a large collection of
@@ -752,18 +693,21 @@ for this purpose.
 
 ## Convert Relevant Records Back to a RIS File
 
-Once the full screening has been conducted, you may want to load the
-relevant studies back into your systematic review software tool. To do
-this, you can use
-[`save_dataframe_to_ris()`](https://mikkelvembye.github.io/AIscreenR/reference/save_dataframe_to_ris.md).
-This function converts the data frame containing the included references
-into a RIS file, which can then be imported into the systematic review
-software.
+Once the full screening has been conducted and failed requests have been
+resolved, you may want to load the model-included studies back into your
+systematic review software. With `reps = 1`, filter `answer_data` using
+`decision_binary == 1`. Under the default overinclusive setup, this
+retains both inclusion and uncertain decisions for further review. This
+is the model-selected set, not a replacement for the final human
+eligibility decision.
 
 ``` r
 
-incl_refs <- result_object$answer_data_aggregated |> 
-  filter(incl_p >= 0.1) 
+# Resolve any remaining failed requests before exporting model-selected records
+stopifnot(all(!is.na(full_result_object$answer_data$decision_binary)))
+
+incl_refs <- full_result_object$answer_data |>
+  filter(decision_binary == 1)
   
 
 save_dataframe_to_ris(as.data.frame(incl_refs), file = "file_name.ris")
@@ -775,14 +719,12 @@ In this vignette, we have demonstrated how to conduct a title and
 abstract screening with a GPT API model. See other articles at the
 AIscreenR website:
 
-1.  [Comparison of different GPT models for
+1.  [Historical comparison of different GPT models for
     screening](https://mikkelvembye.github.io/AIscreenR/articles/comparing-reasoning-models.html).
-2.  [For how to fine-tune a
-    model](https://mikkelvembye.github.io/AIscreenR/articles/generating-fine-tune-data.html)
-3.  [For report functions to assess and resolve disagreements between
+2.  [For report functions to assess and resolve disagreements between
     human and GPT
     decisions](https://mikkelvembye.github.io/AIscreenR/articles/generating-disagreement-reports.html)
-4.  [For how to use the `AIscreenR` functions with local models from
+3.  [For how to use the `AIscreenR` functions with local models from
     Ollama](https://mikkelvembye.github.io/AIscreenR/articles/screening-ollama.html).
 
 ## References
